@@ -5,6 +5,7 @@ import {
   countMockTestsTaken,
   latestMockSummary,
   mockDisplayScore,
+  validateNextTarget,
   type MockSessionRow,
 } from "./dashboard-mocks";
 
@@ -51,18 +52,19 @@ describe("dashboard-mocks", () => {
     expect(mockDisplayScore(completed)?.score).toBe(1300);
   });
 
-  it("projects practice session accuracy onto the SAT band", () => {
-    const practice: MockSessionRow = {
+  it("does not turn a perfect math module into a 1600 SAT score", () => {
+    const moduleOne: MockSessionRow = {
       ...base,
       id: "p1",
       type: "practice",
-      score: 15,
+      score: 22,
       completed_at: "2026-08-03T10:00:00Z",
-      correct_count: 15,
-      total_questions: 20,
+      correct_count: 22,
+      total_questions: 22,
       metadata: { draft_answers: null },
     };
-    expect(mockDisplayScore(practice)?.score).toBe(1300);
+    expect(mockDisplayScore(moduleOne)).toBeNull();
+    expect(latestMockSummary([moduleOne])).toBeNull();
   });
 
   it("buildMockTrend includes practice and mock sessions chronologically", () => {
@@ -83,9 +85,7 @@ describe("dashboard-mocks", () => {
       metadata: { draft_answers: null },
     };
     const trend = buildMockTrend([completed, practice]);
-    expect(trend).toHaveLength(2);
-    expect(trend[0].id).toBe("p1");
-    expect(trend[1].id).toBe("2");
+    expect(trend.map((point) => point.id)).toEqual(["2"]);
   });
 
   it("countMockTestsTaken includes practice sessions", () => {
@@ -181,8 +181,7 @@ describe("dashboard-mocks", () => {
       total_questions: 22,
     };
     const summary = latestMockSummary([practice]);
-    expect(summary?.source).toBe("practice");
-    expect(summary?.incomplete).toBe(false);
+    expect(summary).toBeNull();
   });
 
   it("latestMockSummary falls back to in-progress mock", () => {
@@ -206,5 +205,13 @@ describe("dashboard-mocks", () => {
     };
     expect(countMockTestsTaken([base, completed])).toBe(2);
     expect(countMockTestsTaken([started])).toBe(1);
+  });
+
+  it("rejects a target above 1600 and a section score outside 200–800", () => {
+    expect(validateNextTarget(800, 800, 1600)).toBe("ceiling");
+    expect(validateNextTarget(801, 800, 1400)).toBe("reading");
+    expect(validateNextTarget(800, 801, 1400)).toBe("math");
+    expect(validateNextTarget(800, 800, 1500)).toEqual({ total: 1600 });
+    expect(validateNextTarget(700, 700, 1500)).toBe("low");
   });
 });

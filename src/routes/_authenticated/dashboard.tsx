@@ -48,6 +48,7 @@ import {
   completedSessionScore,
   countMockTestsTaken,
   latestMockSummary,
+  validateNextTarget,
   type MockSessionRow,
   type MockTrendPoint,
 } from "@/lib/dashboard-mocks";
@@ -188,6 +189,7 @@ function Dashboard() {
     sp?.target_score != null &&
     latest != null &&
     !latest.incomplete &&
+    latest.source === "mock" &&
     latest.score >= sp.target_score;
 
   useEffect(() => {
@@ -460,7 +462,7 @@ function ProgressPanel({
               className="h-full"
               icon={BarChart3}
               title="No trend yet"
-              body="Finish a practice set, daily test, or mock exam and your score history starts charting here."
+              body="Finish a mock exam and your 400–1600 score starts charting here."
               action={
                 <Link
                   to="/practice"
@@ -856,7 +858,9 @@ function HistoryPanel({ mocks }: { mocks: Session[] }) {
                 </div>
               </div>
               <div className="shrink-0 text-xl font-black tabular-nums text-white">
-                {completedSessionScore(m) ?? "—"}
+                {m.type === "mock"
+                  ? (completedSessionScore(m) ?? "—")
+                  : (m.correct_count ?? "—")}
               </div>
             </li>
           ))}
@@ -996,26 +1000,32 @@ function TargetReachedDialog({
   const [error, setError] = useState<string | null>(null);
   const reading = Number(rw);
   const maths = Number(math);
-  const total = reading + maths;
+  const atCeiling = target >= 1600;
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!Number.isInteger(reading) || reading < 200 || reading > 800) {
+    const check = validateNextTarget(reading, maths, target);
+    if (check === "ceiling") {
+      setError("1600 is the top of the SAT scale.");
+      return;
+    }
+    if (check === "reading") {
       setError("Reading must be a whole number from 200 to 800.");
       return;
     }
-    if (!Number.isInteger(maths) || maths < 200 || maths > 800) {
+    if (check === "math") {
       setError("Math must be a whole number from 200 to 800.");
       return;
     }
-    if (total <= score) {
-      setError(`The new target must be higher than ${score}.`);
+    if (check === "low") {
+      setError(`The new target must be higher than ${target}.`);
       return;
     }
-    if (total > 1600) {
+    if (check === "high") {
       setError("The target cannot be higher than 1600.");
       return;
     }
+    const total = check.total;
     setBusy(true);
     setError(null);
     const next = { target_rw: reading, target_math: maths, target_score: total };
@@ -1044,9 +1054,22 @@ function TargetReachedDialog({
         <DialogHeader>
           <DialogTitle className="text-white">You reached {target}</DialogTitle>
           <DialogDescription className="text-brand-100">
-            Your latest score is {score}. Keep going, or set a higher target.
+            {atCeiling
+              ? "1600 is the top of the SAT scale. There is no higher target."
+              : `Your latest mock is ${score}. Reading and Math each run from 200 to 800, and they add up to the new target.`}
           </DialogDescription>
         </DialogHeader>
+        {atCeiling ? (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-brand rounded-full bg-brand-400 px-4 py-2 text-sm font-bold text-white"
+              onClick={onContinue}
+            >
+              Continue
+            </button>
+          </div>
+        ) : (
         <form onSubmit={(event) => void save(event)} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-xs font-bold text-white">
@@ -1086,6 +1109,7 @@ function TargetReachedDialog({
             </button>
           </div>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

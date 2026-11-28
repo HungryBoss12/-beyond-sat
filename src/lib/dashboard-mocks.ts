@@ -77,30 +77,49 @@ export function practiceSetProgressPct(
   return Math.min(100, Math.round((answered / totalQuestions) * 100));
 }
 
-/** Project accuracy onto the 400–1600 band for practice/daily sets. */
+const SAT_TOTAL_MAX = 1600;
+const SECTION_MIN = 200;
+const SECTION_MAX = 800;
+
+/** Project how far an in-progress mock has been answered, on the 400–1600 axis. */
 function projectedScore(correct: number, total: number): number {
   if (total <= 0) return 400;
   return Math.round(400 + (correct / total) * 1200);
 }
 
 function resolveCompletedScore(session: MockSessionRow): number | null {
-  const total = session.total_questions ?? 0;
+  if (session.type !== "mock" || !session.completed_at) return null;
 
-  if (session.type === "mock") {
-    if (session.rw_score != null && session.math_score != null) {
-      return session.rw_score + session.math_score;
-    }
-    if (session.score != null && Number.isFinite(Number(session.score))) {
-      const scaled = Math.round(Number(session.score));
-      if (scaled >= 400) return scaled;
-    }
+  if (session.rw_score != null && session.math_score != null) {
+    return session.rw_score + session.math_score;
+  }
+  if (session.score != null && Number.isFinite(Number(session.score))) {
+    const scaled = Math.round(Number(session.score));
+    if (scaled >= 400 && scaled <= SAT_TOTAL_MAX) return scaled;
   }
 
-  if (session.completed_at && session.correct_count != null && total > 0) {
+  const total = session.total_questions ?? 0;
+  if (session.correct_count != null && total > 0) {
     return projectedScore(session.correct_count, total);
   }
-
   return null;
+}
+
+export type NextTargetResult = { total: number } | "ceiling" | "reading" | "math" | "low" | "high";
+
+/** A new target is two section scores. 1600 is the top, so it cannot be raised. */
+export function validateNextTarget(
+  reading: number,
+  math: number,
+  reached: number,
+): NextTargetResult {
+  if (reached >= SAT_TOTAL_MAX) return "ceiling";
+  if (!Number.isInteger(reading) || reading < SECTION_MIN || reading > SECTION_MAX) return "reading";
+  if (!Number.isInteger(math) || math < SECTION_MIN || math > SECTION_MAX) return "math";
+  const total = reading + math;
+  if (total <= reached) return "low";
+  if (total > SAT_TOTAL_MAX) return "high";
+  return { total };
 }
 
 const KIND_LABEL: Record<MockSessionRow["type"], string> = {
@@ -132,7 +151,7 @@ function trendLabel(when: string, type: MockSessionRow["type"], used: Map<string
 
 /** Best available display score — SAT scale for mocks, projected band for practice/daily. */
 export function mockDisplayScore(session: MockSessionRow): MockTrendPoint | null {
-  if (!isTrackedSession(session)) return null;
+  if (session.type !== "mock") return null;
 
   const when = sessionWhen(session);
   const completedScore = resolveCompletedScore(session);
@@ -176,6 +195,11 @@ export function mockDisplayScore(session: MockSessionRow): MockTrendPoint | null
 }
 
 export function mockHasActivity(session: MockSessionRow): boolean {
+  if (!isTrackedSession(session)) return false;
+  if (session.type !== "mock") {
+    if (session.completed_at) return true;
+    return countDraftProgress(parseMetadata(session)?.draft_answers) > 0;
+  }
   return mockDisplayScore(session) != null;
 }
 
@@ -231,7 +255,7 @@ export function completedSessionScore(session: MockSessionRow): number | null {
 }
 
 export function latestMockSummary(sessions: MockSessionRow[]) {
-  const tracked = sessions.filter(isTrackedSession);
+  const tracked = sessions.filter((session) => session.type === "mock");
   const completed = tracked
     .filter((m) => m.completed_at && resolveCompletedScore(m) != null)
     .sort(

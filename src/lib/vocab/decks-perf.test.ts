@@ -18,7 +18,7 @@ const { fetchDeckPickerRows } = await import("./client");
 const { startVocabReminderPoll } = await import("./reminders");
 
 const migrationSql = readFileSync(
-  "supabase/migrations/20261130000001_vocab_rls_and_deck_overview_perf.sql",
+  "supabase/migrations/20261130181710_vocab_rls_and_deck_overview_perf.sql",
   "utf8",
 );
 
@@ -249,7 +249,7 @@ describe("fetchDeckPickerRows", () => {
   });
 });
 
-describe("20261130000001_vocab_rls_and_deck_overview_perf.sql", () => {
+describe("20261130181710_vocab_rls_and_deck_overview_perf.sql", () => {
   it("short-circuits role helpers on user_roles before bs_admin_session_fresh", () => {
     for (const fn of [
       "public.bs_is_admin",

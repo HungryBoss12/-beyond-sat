@@ -1,4 +1,4 @@
--- Regression checks for 20261130000001_vocab_rls_and_deck_overview_perf.sql:
+-- Regression checks for 20261130181710_vocab_rls_and_deck_overview_perf.sql:
 -- 1. Student sees published decks + own private deck in vocab_deck_overview(),
 --    and never sees another student's private deck.
 -- 2. Banned / held student gets 0 rows from vocab_deck_overview(), vocab_cards,
@@ -6,7 +6,7 @@
 -- 3. Staff with a fresh session can still read pending/private decks, while a
 --    stale staff session is treated as non-staff.
 -- 4. vocab_deck_overview() executes well under the 8s statement timeout (<500ms).
--- Run: node scripts/run-sql-test.mjs supabase/migrations/20261130000001_vocab_rls_and_deck_overview_perf.sql supabase/tests/vocab_rls_and_deck_overview_perf.sql
+-- Run: node scripts/run-sql-test.mjs supabase/migrations/20261130181710_vocab_rls_and_deck_overview_perf.sql supabase/tests/vocab_rls_and_deck_overview_perf.sql
 DO $$
 DECLARE
   v_student_a uuid := gen_random_uuid();
@@ -43,6 +43,16 @@ BEGIN
   INSERT INTO public.user_roles (user_id, role)
   VALUES (v_student_a, 'student'), (v_student_b, 'student'), (v_staff, 'admin')
   ON CONFLICT DO NOTHING;
+
+  -- Authenticate as staff to satisfy bs_guard_user_vocab_deck() during fixture insert
+  PERFORM set_config('request.jwt.claim.sub', v_staff::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object(
+      'sub', v_staff,
+      'role', 'authenticated',
+      'amr', json_build_array(json_build_object('method', 'password', 'timestamp', extract(epoch FROM now())::bigint))
+    )::text, true);
 
   INSERT INTO public.vocab_decks (id, title, visibility, owner_id, is_folder)
   VALUES

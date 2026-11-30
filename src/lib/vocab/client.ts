@@ -230,7 +230,8 @@ export async function fetchVocabDecks(): Promise<VocabDeck[]> {
   const rows = ((data ?? []) as VocabDeck[]).filter(
     (deck) => !deck.visibility || deck.visibility === "published",
   );
-  const names = await creatorNameMap(rows.map((deck) => deck.id));
+  const ownedIds = rows.filter((deck) => deck.owner_id).map((deck) => deck.id);
+  const names = ownedIds.length ? await creatorNameMap(ownedIds) : new Map<string, string>();
   return rows.map((deck) => ({ ...deck, owner_username: names.get(deck.id) ?? null }));
 }
 
@@ -271,25 +272,31 @@ export async function fetchDeckPickerRows(): Promise<DeckPickerRow[]> {
   const decks = ((deckRows ?? []) as VocabDeck[]).filter(
     (deck) => !deck.visibility || deck.visibility === "published",
   );
-  const ownerNames = await creatorNameMap(decks.map((deck) => deck.id));
+  const ownedIds = decks.filter((deck) => deck.owner_id).map((deck) => deck.id);
+  const ownerNames = ownedIds.length ? await creatorNameMap(ownedIds) : new Map<string, string>();
 
+  const deckById = new Map<string, VocabDeck>();
   const statsByDeck = new Map<string, DeckOverviewRow>();
   for (const row of overview.data ?? []) statsByDeck.set(row.deck_id, row);
 
   const childrenByParent = new Map<string | null, string[]>();
-  for (const deck of decks ?? []) {
+  for (const deck of decks) {
+    deckById.set(deck.id, deck);
     const key = deck.parent_id as string | null;
     if (!childrenByParent.has(key)) childrenByParent.set(key, []);
     childrenByParent.get(key)!.push(deck.id);
   }
 
-  function aggregateStats(deckId: string): {
+  function aggregateStats(
+    deckId: string,
+    visiting = new Set<string>(),
+  ): {
     new_count: number;
     learning_count: number;
     review_count: number;
     total_count: number;
   } {
-    const deck = decks.find((d) => d.id === deckId);
+    const deck = deckById.get(deckId);
     const row = statsByDeck.get(deckId);
     const direct = {
       new_count: row?.new_count ?? 0,
@@ -297,10 +304,11 @@ export async function fetchDeckPickerRows(): Promise<DeckPickerRow[]> {
       review_count: row?.review_count ?? 0,
       total_count: row?.total_count ?? 0,
     };
-    if (!deck?.is_folder) return direct;
+    if (!deck?.is_folder || visiting.has(deckId)) return direct;
+    visiting.add(deckId);
     const kids = childrenByParent.get(deckId) ?? [];
-    return kids.reduce((acc, kid) => {
-      const s = aggregateStats(kid);
+    const total = kids.reduce((acc, kid) => {
+      const s = aggregateStats(kid, visiting);
       return {
         new_count: acc.new_count + s.new_count,
         learning_count: acc.learning_count + s.learning_count,
@@ -308,6 +316,8 @@ export async function fetchDeckPickerRows(): Promise<DeckPickerRow[]> {
         total_count: acc.total_count + s.total_count,
       };
     }, direct);
+    visiting.delete(deckId);
+    return total;
   }
 
   const rows = decks.map((deck) => {

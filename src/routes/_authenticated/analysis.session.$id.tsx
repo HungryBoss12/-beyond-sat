@@ -318,6 +318,9 @@ function SessionReview() {
     return createPortal(chooser, document.body);
   }
 
+  const activeSection = search.section;
+  const activeModule = search.module;
+
   const review = (
     /* Portaled so route-enter's transform does not collapse this fixed overlay. */
     <div className="fixed inset-0 z-[80] flex h-[100dvh] flex-col bg-test-canvas">
@@ -362,7 +365,7 @@ function SessionReview() {
               key={section}
               type="button"
               aria-pressed={section === search.section}
-              onClick={() => openPart(section, search.module)}
+              onClick={() => openPart(section, activeModule)}
               className={
                 "tap rounded-full px-3 py-1 text-xs font-bold " +
                 (section === search.section
@@ -379,7 +382,7 @@ function SessionReview() {
               key={module}
               type="button"
               aria-pressed={module === search.module}
-              onClick={() => openPart(search.section, module)}
+              onClick={() => openPart(activeSection, module)}
               className={
                 "tap rounded-full px-3 py-1 text-xs font-bold " +
                 (module === search.module

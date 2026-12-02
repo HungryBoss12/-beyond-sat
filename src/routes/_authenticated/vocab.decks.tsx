@@ -5,7 +5,7 @@ import { PageHead, Panel } from "@/components/ui/panel";
 import { DeckTreeList } from "@/components/vocab/DeckTreeList";
 import { AnkiDeckCountLegend } from "@/components/vocab/AnkiDeckCounts";
 import { fetchDeckPickerRows, fetchVocabDueCount, type DeckPickerRow } from "@/lib/vocab/client";
-import { startVocabReminderPoll } from "@/lib/vocab/reminders";
+import { maybeNotifyDue, startVocabReminderPoll } from "@/lib/vocab/reminders";
 
 export const Route = createFileRoute("/_authenticated/vocab/decks")({
   component: VocabDecksPage,
@@ -23,26 +23,38 @@ function VocabDecksPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       try {
         const [data, due] = await Promise.all([fetchDeckPickerRows(), fetchVocabDueCount()]);
+        if (cancelled) return;
         setRows(data);
         setTotalDue(due);
+        if (due > 0) maybeNotifyDue(due, "Vocab");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Could not load decks");
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Could not load decks");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    return startVocabReminderPoll(async () => {
-      const [fresh, due] = await Promise.all([fetchDeckPickerRows(), fetchVocabDueCount()]);
-      setRows(fresh);
-      setTotalDue(due);
-      return due;
-    }, "Vocab");
+    return startVocabReminderPoll(
+      async () => {
+        const [fresh, due] = await Promise.all([fetchDeckPickerRows(), fetchVocabDueCount()]);
+        setRows(fresh);
+        setTotalDue(due);
+        return due;
+      },
+      "Vocab",
+      { immediate: false },
+    );
   }, []);
 
   return (

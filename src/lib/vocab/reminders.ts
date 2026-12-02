@@ -70,17 +70,20 @@ const POLL_MS = 30 * 60 * 1000;
 export function startVocabReminderPoll(
   getDueCount: () => Promise<number>,
   deckTitle?: string,
+  options?: { immediate?: boolean },
 ): () => void {
   let cancelled = false;
 
-  void (async () => {
-    try {
-      const n = await getDueCount();
-      if (!cancelled && n > 0) maybeNotifyDue(n, deckTitle);
-    } catch {
-      /* ignore */
-    }
-  })();
+  if (options?.immediate !== false) {
+    void (async () => {
+      try {
+        const n = await getDueCount();
+        if (!cancelled && n > 0) maybeNotifyDue(n, deckTitle);
+      } catch {
+        /* ignore */
+      }
+    })();
+  }
 
   const id = window.setInterval(() => {
     void (async () => {

@@ -68,6 +68,7 @@ function VocabHub() {
   const [quizCount, setQuizCount] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       try {
         const [summary, cards, quizzes] = await Promise.all([
@@ -85,6 +86,7 @@ function VocabHub() {
             .select("id", { count: "exact", head: true })
             .eq("visibility", "published"),
         ]);
+        if (cancelled) return;
         setDue(summary.totalDue);
         setTopDeckId(summary.topDeck?.id);
         setTopDeckTitle(summary.topDeck?.title);
@@ -92,17 +94,27 @@ function VocabHub() {
         setCardCount(cards.count ?? 0);
         setQuizCount(quizzes.count ?? 0);
       } catch (e) {
-        setDueError(e instanceof Error ? e.message : "Could not load due counts");
+        if (!cancelled) {
+          setDueError(e instanceof Error ? e.message : "Could not load due counts");
+        }
       }
     })();
-    return startVocabReminderPoll(async () => {
-      const summary = await fetchVocabDueSummary();
-      setDue(summary.totalDue);
-      setTopDeckId(summary.topDeck?.id);
-      setTopDeckTitle(summary.topDeck?.title);
-      setDueError(null);
-      return summary.totalDue;
-    }, "Vocab");
+    const stopPoll = startVocabReminderPoll(
+      async () => {
+        const summary = await fetchVocabDueSummary();
+        setDue(summary.totalDue);
+        setTopDeckId(summary.topDeck?.id);
+        setTopDeckTitle(summary.topDeck?.title);
+        setDueError(null);
+        return summary.totalDue;
+      },
+      "Vocab",
+      { immediate: false },
+    );
+    return () => {
+      cancelled = true;
+      stopPoll();
+    };
   }, []);
 
   return (

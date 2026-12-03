@@ -1,4 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
+import { adminSessionExpired } from "@/lib/auth/session-policy";
+import { errorMessage } from "@/lib/utils";
 import type {
   ChatAttachment,
   ChatMessage,
@@ -81,17 +83,31 @@ export async function createClass(input: {
   name: string;
   description?: string | null;
 }): Promise<ClassRow> {
-  const { data: u } = await supabase.auth.getUser();
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error("Please enter a class name.");
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  const session = sessionData.session;
+  if (session?.access_token && adminSessionExpired(session.access_token)) {
+    throw new Error("Your admin session expired. Please sign in again to create a class.");
+  }
   const { data, error } = await db
     .from("classes")
     .insert({
-      name: input.name.trim(),
+      name: trimmedName,
       description: input.description?.trim() || null,
-      created_by: u.user?.id ?? null,
+      created_by: session?.user?.id ?? null,
     })
     .select(CLASS_COLS)
     .single();
-  if (error) throw error;
+  if (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "42501") {
+      throw new Error("Permission denied. Your admin session may have expired — please sign in again.");
+    }
+    throw new Error(errorMessage(error, "Could not create class"));
+  }
   return data as ClassRow;
 }
 

@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ADMIN_SESSION_HOURS,
+  adminSessionExpired,
   dropUnkeptSession,
   isKeepSignedIn,
   readKeptRefresh,
   setKeepSignedIn,
   writeKeptRefresh,
 } from "./session-policy";
+
+function makeJwt(payload: Record<string, unknown>): string {
+  const encode = (obj: Record<string, unknown>) =>
+    Buffer.from(JSON.stringify(obj)).toString("base64url");
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode(payload)}.sig`;
+}
 
 function installBrowser() {
   const bag = new Map<string, string>();
@@ -72,5 +80,27 @@ describe("keep me signed in", () => {
     bag.set("sb-project-auth-token", "{}");
     dropUnkeptSession();
     expect(bag.has("sb-project-auth-token")).toBe(true);
+  });
+});
+
+describe("adminSessionExpired", () => {
+  it("treats missing or unparseable amr claims as expired, matching bs_admin_session_fresh()", () => {
+    expect(adminSessionExpired(makeJwt({ sub: "admin-1" }))).toBe(true);
+    expect(adminSessionExpired(makeJwt({ sub: "admin-1", amr: [] }))).toBe(true);
+    expect(adminSessionExpired("not-a-jwt")).toBe(true);
+  });
+
+  it("treats amr timestamps older than ADMIN_SESSION_HOURS as expired", () => {
+    const stale = Math.floor(Date.now() / 1000) - ADMIN_SESSION_HOURS * 3600 - 10;
+    expect(adminSessionExpired(makeJwt({ amr: [{ method: "password", timestamp: stale }] }))).toBe(
+      true,
+    );
+  });
+
+  it("treats fresh amr timestamps as valid", () => {
+    const fresh = Math.floor(Date.now() / 1000) - 60;
+    expect(adminSessionExpired(makeJwt({ amr: [{ method: "password", timestamp: fresh }] }))).toBe(
+      false,
+    );
   });
 });

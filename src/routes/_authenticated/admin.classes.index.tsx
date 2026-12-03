@@ -1,7 +1,8 @@
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { Archive, Plus, School, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Archive, Loader2, Plus, School, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
+import { errorMessage } from "@/lib/utils";
 import { RevealCard } from "@/components/ui/reveal-card";
 import { ListSkeleton } from "@/components/ui/skeletons";
 import { EmptyState } from "@/components/ui/panel";
@@ -45,6 +46,9 @@ function AdminClassesIndex() {
   const [debtors, setDebtors] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -109,36 +113,64 @@ function AdminClassesIndex() {
             <Archive className="h-4 w-4" aria-hidden="true" /> Archive
           </Link>
         )}
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!name.trim()) return;
-            void createClass({ name })
-              .then(() => {
+        <div className="flex flex-col items-end gap-1">
+          <form
+            className="flex gap-2"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (creating) return;
+              if (!name.trim()) {
+                setCreateError("Enter a class name first.");
+                nameInputRef.current?.focus();
+                return;
+              }
+              setCreateError(null);
+              setCreating(true);
+              try {
+                await createClass({ name });
                 setName("");
                 toast.success("Class created with Maths and Eng sub-classes");
-                return load();
-              })
-              .catch((err) =>
-                toast.error(err instanceof Error ? err.message : "Could not create class"),
-              );
-          }}
-        >
-          <input
-            className={CLASS_CONTROL + " w-56"}
-            aria-label="New class name"
-            placeholder="New class, e.g. SAT 14"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            className="btn-brand inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-500 px-4 py-2 text-sm font-bold text-white"
-            type="submit"
+                await load();
+              } catch (err) {
+                const msg = errorMessage(err, "Could not create class");
+                setCreateError(msg);
+                toast.error(msg);
+              } finally {
+                setCreating(false);
+              }
+            }}
           >
-            <Plus className="h-4 w-4" aria-hidden="true" /> Create
-          </button>
-        </form>
+            <input
+              ref={nameInputRef}
+              className={CLASS_CONTROL + " w-56"}
+              aria-label="New class name"
+              placeholder="New class, e.g. SAT 14"
+              value={name}
+              disabled={creating}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (createError) setCreateError(null);
+              }}
+            />
+            <button
+              className="btn-brand inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
+              type="submit"
+              disabled={creating}
+            >
+              {creating ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              )}
+              {creating ? "Creating…" : "Create"}
+            </button>
+          </form>
+          {createError && (
+            <p role="alert" className="text-xs font-semibold text-red-700">
+              {createError}
+            </p>
+          )}
+        </div>
         </div>
         )}
       </div>

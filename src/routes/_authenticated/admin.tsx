@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AnimationEvent } from "react";
 import { LayoutGroup, motion } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
+import { expireAdminSession } from "@/lib/auth/admin-session";
+import { adminSessionExpired } from "@/lib/auth/session-policy";
 import {
   canEditorAccess,
   getStaffRole,
@@ -27,6 +29,14 @@ export const Route = createFileRoute("/_authenticated/admin")({
     if (!data.user) throw redirect({ to: "/signin" });
     const role = await getStaffRole(data.user.id);
     if (!role) throw redirect({ to: "/dashboard" });
+    if (role === "admin" || role === "editor") {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token || adminSessionExpired(token)) {
+        await expireAdminSession(data.user.id);
+        throw redirect({ href: "/signin?expired=admin" });
+      }
+    }
     if (role === "editor" && !canEditorAccess(location.pathname)) {
       throw redirect({ to: EDITOR_HOME });
     }

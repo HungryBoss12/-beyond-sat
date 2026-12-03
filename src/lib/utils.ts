@@ -6,7 +6,12 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function errorMessage(e: unknown, fallback = "Something went wrong"): string {
-  return e instanceof Error ? e.message : fallback;
+  if (e instanceof Error && e.message.trim()) return e.message;
+  if (typeof e === "object" && e !== null && "message" in e) {
+    const msg = (e as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+  return fallback;
 }
 
 /** Signup stores "Graduated" as 13 — the only value above 12. */

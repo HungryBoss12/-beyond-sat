@@ -149,5 +149,6 @@ export function signedInAt(accessToken: string): number | null {
 
 export function adminSessionExpired(accessToken: string): boolean {
   const at = signedInAt(accessToken);
-  return at != null && Date.now() / 1000 - at > ADMIN_SESSION_HOURS * 3600;
+  if (at == null) return true;
+  return Date.now() / 1000 - at > ADMIN_SESSION_HOURS * 3600;
 }

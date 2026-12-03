@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, GripVertical, Pencil, Plus, Save, School, Trash2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { createClass } from "@/lib/classes";
+import { errorMessage } from "@/lib/utils";
 import { LID_COLUMNS, deleteLid, listLids, loadLidsFormUrl, saveLid, saveLidsFormUrl, setLidStatus, type Lid, type LidStatus } from "@/lib/lids";
 import { safeNavigationUrl } from "@/lib/safe-url";
 
@@ -303,7 +304,7 @@ function AdminLids() {
               onClick={() => {
                 void createClass({ name })
                   .then(() => toast.success(`${name} opened`))
-                  .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Could not open the class"));
+                  .catch((err: unknown) => toast.error(errorMessage(err, "Could not open the class")));
               }}
             >
               <School className="h-3.5 w-3.5" aria-hidden="true" /> {name} · {count} demand{count === 1 ? "" : "s"} · Open

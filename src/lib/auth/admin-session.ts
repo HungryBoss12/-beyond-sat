@@ -4,6 +4,11 @@ import { adminSessionExpired } from "./session-policy";
 
 const CHECK_MS = 5 * 60 * 1000;
 
+export async function expireAdminSession(userId: string): Promise<void> {
+  await supabase.auth.signOut({ scope: "local" });
+  removeSavedAccount(userId);
+}
+
 /** Signs an admin or editor out once their sign-in is older than ADMIN_SESSION_HOURS. */
 async function checkAdminSession(): Promise<void> {
   const { data } = await supabase.auth.getSession();
@@ -15,8 +20,7 @@ async function checkAdminSession(): Promise<void> {
     .eq("user_id", session.user.id);
   if (!(roles ?? []).some((row: { role: string }) => row.role === "admin" || row.role === "editor"))
     return;
-  await supabase.auth.signOut({ scope: "local" });
-  removeSavedAccount(session.user.id);
+  await expireAdminSession(session.user.id);
   window.location.assign("/signin?expired=admin");
 }
 

@@ -4,12 +4,9 @@ import {
   Flame,
   Target,
   ArrowRight,
-  Trophy,
-  Sparkles,
   Shield,
   ClipboardList,
   BarChart3,
-  Gauge,
   CalendarClock,
   BookOpen,
 } from "lucide-react";
@@ -38,8 +35,6 @@ import { FocusNextPanel } from "@/components/ai/FocusNextPanel";
 import { AttendanceGrid } from "@/components/classes/AttendanceGrid";
 import { ScoreBadge } from "@/components/people/ScoreBadge";
 import { PersonAvatar } from "@/components/people/PersonAvatar";
-import { Panel, PanelGlow, PanelHead, PageHead, EmptyState, Skeleton } from "@/components/ui/panel";
-import { Badge, Delta, MeterRow, StatTile, type Tone } from "@/components/ui/metric";
 import { listAttendance, type LessonAttendance } from "@/lib/classes";
 import { format } from "date-fns";
 import {
@@ -52,6 +47,7 @@ import {
   type MockSessionRow,
   type MockTrendPoint,
 } from "@/lib/dashboard-mocks";
+import { computeExamCountdown, type ExamCountdown } from "@/lib/exam-dates";
 import { DashboardNotificationStack } from "@/components/notifications/DashboardNotificationStack";
 import {
   Dialog,
@@ -87,18 +83,6 @@ type StudentProfile = {
   last_daily_completed_date: string | null;
   last_active_at: string | null;
 };
-
-function parseLocalDate(ymd: string): Date {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
-}
-
-function todayYmd(): string {
-  const now = new Date();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${m}-${d}`;
-}
 
 type Session = MockSessionRow;
 
@@ -137,7 +121,11 @@ function Dashboard() {
         lessonAtt,
         { data: dt },
       ] = await Promise.all([
-        supabase.from("profiles").select("full_name,first_name,avatar_url,badge_score,badge_label,badge_color").eq("id", uid).maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("full_name,first_name,avatar_url,badge_score,badge_label,badge_color")
+          .eq("id", uid)
+          .maybeSingle(),
         supabase
           .from("student_profiles")
           .select(
@@ -195,7 +183,8 @@ function Dashboard() {
   useEffect(() => {
     if (!reached || !uid || sp?.target_score == null) return;
     try {
-      if (localStorage.getItem(`beyondsat.celebrated-target:${uid}:${sp.target_score}`) === "1") return;
+      if (localStorage.getItem(`beyondsat.celebrated-target:${uid}:${sp.target_score}`) === "1")
+        return;
     } catch {
       return;
     }
@@ -269,20 +258,11 @@ function Dashboard() {
     return withData.sort((a, b) => a.value - b.value)[0];
   }, [radarData]);
 
-  /* `exam_date` is a DATE ("YYYY-MM-DD"); `new Date()` would read it as UTC
-     midnight and come out a day short west of Greenwich. Compare local
-     midnights instead so the countdown matches the date the user picked. */
-  const daysToExam = sp?.exam_date
-    ? Math.max(
-        0,
-        Math.round(
-          (parseLocalDate(sp.exam_date).getTime() - parseLocalDate(todayYmd()).getTime()) /
-            86400000,
-        ),
-      )
-    : null;
+  const countdown = useMemo(() => computeExamCountdown(sp?.exam_date, today), [sp?.exam_date, today]);
 
   if (loading) return <DashboardSkeleton />;
+
+  const firstName = name.split(" ")[0] || "Student";
 
   return (
     <div className="space-y-6">
@@ -300,21 +280,48 @@ function Dashboard() {
           }}
         />
       )}
-      <PageHead
-        title={`Welcome back, ${name.split(" ")[0]}.`}
-        subtitle={
-          sp?.target_score
-            ? `Target ${sp.target_score}${daysToExam != null ? ` · ${daysToExam} days to exam` : ""}.`
-            : "Let's build your prep plan."
-        }
-        action={
-          <span className="inline-flex items-center gap-2">
+
+      {/* Command Header */}
+      <header className="border-b border-[var(--sx-border)] pb-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
+            <span className="sx-eyebrow">BeyondSAT // Student Telemetry</span>
+          </div>
+          <ExamStatusChip countdown={countdown} />
+        </div>
+
+        <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-3xl font-normal tracking-tight text-white md:text-4xl">
+              Welcome back, {firstName}.
+            </h1>
+            <p className="mt-1.5 font-mono text-xs uppercase tracking-[0.08em] text-brand-200">
+              {sp?.target_score ? (
+                <>
+                  Target <span className="text-white">{sp.target_score}</span>
+                  {" · "}
+                  {countdown.status === "upcoming"
+                    ? `${countdown.days} ${countdown.days === 1 ? "day" : "days"} to ${countdown.formattedDate}`
+                    : countdown.status === "today"
+                      ? `Exam day · ${countdown.formattedDate}`
+                      : countdown.status === "passed"
+                        ? `Exam passed (${countdown.formattedDate}) · update date in profile`
+                        : "Set an upcoming SAT exam date in profile"}
+                </>
+              ) : (
+                "Telemetry ready · build your prep plan"
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
             <PersonAvatar avatarUrl={avatarRef} name={name} size="md" />
             <ScoreBadge score={badgeScore} label={badgeLabel} color={badgeColor} />
             {staffRole ? (
               <Link
                 to={staffHome(staffRole)}
-                className="btn-brand group inline-flex items-center gap-2 rounded-xl bg-grad-brand px-4 py-2.5 text-sm font-bold text-white"
+                className="sx-pill-primary group px-5 py-2.5 text-sm"
               >
                 <Shield className="h-4 w-4" />
                 {staffRole === "admin"
@@ -326,38 +333,45 @@ function Dashboard() {
                       : "Editor Panel"}
                 <ArrowRight className="arrow-slide h-4 w-4" />
               </Link>
-            ) : null}
-          </span>
-        }
-      />
-
-      {/* Hero row: headline score + accuracy gauge */}
-      <div className="grid gap-5 lg:grid-cols-5">
-        <ProgressPanel latest={latest} trend={trend} chartTrend={chartTrend} target={sp?.target_score ?? null} />
-        <div className="relative lg:col-span-2">
-          <AccuracyPanel accuracy={accuracy} />
+            ) : (
+              <Link to="/practice" className="sx-pill-primary group px-5 py-2.5 text-sm">
+                Start Practice
+                <ArrowRight className="arrow-slide h-4 w-4" />
+              </Link>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* Stat chips */}
-      <div className="grid grid-cols-2 gap-4 stagger lg:grid-cols-4">
-        <StatTile icon={ClipboardList} value={testsTakenCount} label="Tests taken" accent="slate" />
-        <StatTile icon={BarChart3} value={avg?.total ?? 0} label="Average score" accent="brand" />
-        <StatTile icon={Trophy} value={avg?.best ?? 0} label="Best score" accent="amber" />
-        <StatTile
-          icon={Target}
-          value={accuracy?.overall ?? 0}
-          suffix="%"
-          label="Accuracy"
-          accent="emerald"
+      {/* 4-Column Hairline Telemetry Strip */}
+      <section
+        aria-label="Key metrics"
+        className="sx-strip grid grid-cols-2 divide-y divide-[var(--sx-border)] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0"
+      >
+        <TelemetryCell code="01" label="Tests taken" value={testsTakenCount} />
+        <TelemetryCell code="02" label="Average score" value={avg?.total ?? 0} />
+        <TelemetryCell code="03" label="Peak score" value={avg?.best ?? 0} />
+        <TelemetryCell code="04" label="Accuracy" value={accuracy?.overall ?? 0} suffix="%" />
+      </section>
+
+      {/* Primary Analytical Row */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <ProgressPanel
+          latest={latest}
+          trend={trend}
+          chartTrend={chartTrend}
+          target={sp?.target_score ?? null}
         />
+        <AccuracyPanel accuracy={accuracy} />
       </div>
 
-      <Panel>
-        <AttendanceGrid rows={attendance} />
-      </Panel>
+      {/* Attendance Matrix */}
+      <section className="sx-panel p-5 md:p-6">
+        <AttendanceGrid rows={attendance} variant="spacexai" />
+      </section>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      {/* Daily Mission + Streak & Exam Countdown */}
+      <div className="grid gap-5 lg:grid-cols-12">
         <DailyPanel
           done={dailyDoneToday}
           streak={liveStreak(sp)}
@@ -366,16 +380,22 @@ function Dashboard() {
         <StreakPanel
           current={liveStreak(sp)}
           longest={sp?.longest_streak ?? 0}
-          daysToExam={daysToExam}
+          countdown={countdown}
         />
-        <FocusNextPanel
-          className="lg:col-span-2"
-          recs={buildRecs(sp, weakest)}
-          weakestSkill={weakest?.skill ?? null}
-          accuracy={accuracy?.overall ?? null}
-          latestScore={latest?.score ?? null}
-          targetScore={sp?.target_score ?? null}
-        />
+      </div>
+
+      {/* Beyond AI Terminal Console */}
+      <FocusNextPanel
+        variant="spacexai"
+        recs={buildRecs(sp, weakest)}
+        weakestSkill={weakest?.skill ?? null}
+        accuracy={accuracy?.overall ?? null}
+        latestScore={latest?.score ?? null}
+        targetScore={sp?.target_score ?? null}
+      />
+
+      {/* Skill Radar + Test History + Lessons Shortcut */}
+      <div className="grid gap-5 lg:grid-cols-12">
         <RadarPanel data={radarData} hasData={attempts.length > 0} weakest={weakest} />
         <HistoryPanel mocks={mocks} />
         <LessonsShortcutPanel />
@@ -384,10 +404,61 @@ function Dashboard() {
   );
 }
 
-/**
- * Headline score + trend. The focal panel of the page, so it gets the ambient
- * glow and the gradient hairline; everything else stays flat by comparison.
- */
+function ExamStatusChip({ countdown }: { countdown: ExamCountdown }) {
+  if (countdown.status === "upcoming") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full border border-[var(--sx-border-strong)] bg-[var(--sx-surface)] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-brand-100">
+        <CalendarClock className="h-3.5 w-3.5 text-white" />
+        T-{countdown.days}D · {countdown.formattedDate}
+      </span>
+    );
+  }
+  if (countdown.status === "today") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 font-mono text-[11px] font-medium uppercase tracking-wider text-[#060530]">
+        <CalendarClock className="h-3.5 w-3.5" />
+        Exam Day · {countdown.formattedDate}
+      </span>
+    );
+  }
+  return (
+    <Link
+      to="/profile"
+      className="sx-pill-ghost px-3 py-1 text-[11px] uppercase tracking-wider"
+    >
+      <CalendarClock className="h-3.5 w-3.5" />
+      {countdown.status === "passed"
+        ? `Exam passed · pick next date`
+        : "Set SAT exam date"}
+      <ArrowRight className="h-3 w-3" />
+    </Link>
+  );
+}
+
+function TelemetryCell({
+  code,
+  label,
+  value,
+  suffix = "",
+}: {
+  code: string;
+  label: string;
+  value: number;
+  suffix?: string;
+}) {
+  return (
+    <div className="px-5 py-4 transition-colors hover:bg-white/[0.025]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="sx-eyebrow">{label}</span>
+        <span className="font-mono text-[10px] text-brand-300">{code}</span>
+      </div>
+      <div className="mt-2 font-mono text-3xl font-light tracking-tight text-white tabular-nums">
+        <AnimatedNumber value={value} suffix={suffix} />
+      </div>
+    </div>
+  );
+}
+
 function ProgressPanel({
   latest,
   trend,
@@ -403,100 +474,107 @@ function ProgressPanel({
   const gap = latest && !latest.incomplete && target != null ? target - latest.score : null;
   const completedCount = trend.filter((t) => !t.incomplete).length;
 
+  const hint = latest?.at
+    ? latest.incomplete
+      ? `IN PROGRESS · ${latest.progressPct ?? 0}% ANSWERED`
+      : latest.source === "mock"
+        ? `LATEST MOCK · ${format(new Date(latest.at), "MMM d, yyyy").toUpperCase()}`
+        : latest.source === "daily"
+          ? `LATEST DAILY · ${format(new Date(latest.at), "MMM d, yyyy").toUpperCase()}`
+          : `LATEST PRACTICE · ${format(new Date(latest.at), "MMM d, yyyy").toUpperCase()}`
+    : "NO SCORED TESTS YET";
+
   return (
-    <Panel tone="soft" className="ring-grad overflow-hidden lg:col-span-3">
-      <PanelGlow />
-      <div className="relative">
-        <PanelHead
-          label="Your progress"
-          icon={Gauge}
-          hint={
-            latest?.at
-              ? latest.incomplete
-                ? `In progress · ${latest.progressPct ?? 0}% answered`
-                : latest.source === "mock"
-                  ? `Latest mock · ${format(new Date(latest.at), "MMM d, yyyy")}`
-                  : latest.source === "daily"
-                    ? `Latest daily test · ${format(new Date(latest.at), "MMM d, yyyy")}`
-                    : `Latest practice · ${format(new Date(latest.at), "MMM d, yyyy")}`
-              : "No scored tests yet"
-          }
-          action={
-            target != null ? (
-              <span className="rounded-full bg-brand-800 px-2.5 py-1 text-[10px] font-bold text-white ring-1 ring-brand-400/40">
-                Target {target}
-              </span>
-            ) : undefined
-          }
-        />
-
-        <div className="mt-3 flex items-end gap-2">
-          <span className="pop-in text-5xl font-black leading-none tracking-tight text-white md:text-6xl">
-            <AnimatedNumber value={latest?.score ?? 0} />
+    <section className="sx-panel sx-grid-bg overflow-hidden p-5 md:p-6 lg:col-span-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="sx-eyebrow">01 // Score Trajectory</div>
+          <div className="mt-1 font-mono text-[11px] text-brand-200">{hint}</div>
+        </div>
+        {target != null ? (
+          <span className="rounded-full border border-[var(--sx-border-strong)] bg-[var(--sx-well)] px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-white">
+            Target {target}
           </span>
-          <span className="pb-1 text-sm font-medium text-brand-100">/ 1600</span>
-        </div>
+        ) : null}
+      </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {band && !latest?.incomplete && <Badge label={band.label} tone={band.tone as Tone} />}
-          {latest?.incomplete && (
-            <Badge label={`${latest.progressPct ?? 0}% complete`} tone="fair" />
-          )}
-          {latest?.delta != null && !latest.incomplete && (
-            <Delta value={latest.delta} suffix="vs last test" />
-          )}
-          {gap != null && gap > 0 && (
-            <span className="text-[11px] font-semibold text-brand-100">{gap} points to target</span>
-          )}
-          {gap != null && gap <= 0 && <Badge label="Target reached" tone="excellent" />}
-          {!latest && (
-            <span className="text-xs text-brand-100">
-              Your score appears here after your first mock exam.
-            </span>
-          )}
-        </div>
+      <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
+        <span className="font-mono text-5xl font-light leading-none tracking-tight text-white tabular-nums md:text-6xl">
+          <AnimatedNumber value={latest?.score ?? 0} />
+        </span>
+        <span className="font-mono text-sm text-brand-300">/ 1600</span>
+      </div>
 
-        <div className="mt-5 h-[188px]">
-          {trend.length < 1 ? (
-            <EmptyState
-              className="h-full"
-              icon={BarChart3}
-              title="No trend yet"
-              body="Finish a mock exam and your 400–1600 score starts charting here."
-              action={
-                <Link
-                  to="/practice"
-                  className="btn-brand group inline-flex items-center gap-1.5 rounded-lg bg-grad-brand px-3.5 py-2 text-xs font-bold text-white"
-                >
-                  Take a mock <ArrowRight className="arrow-slide h-3.5 w-3.5" />
-                </Link>
-              }
-            />
-          ) : (
-            <>
-              {completedCount === 1 ? (
-                <p className="mb-2 text-xs text-brand-100">
-                  {latest?.source === "mock"
-                    ? "One scored mock recorded — keep going to compare your trend."
-                    : "One finished set so far. Analysis uses a full mock for the 400–1600 score."}
-                </p>
-              ) : null}
-            <ResponsiveContainer width="100%" height="100%" minHeight={188}>
-              <AreaChart data={chartTrend} margin={{ top: 12, right: 12, bottom: 0, left: -12 }}>
-                {/* Soft brand wash under the line — lighter than the stroke so
-                    the data reads first and the fill is only atmosphere. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 font-mono text-[11px]">
+        {band && !latest?.incomplete && (
+          <span className="rounded-full border border-[var(--sx-border-strong)] bg-[var(--sx-well)] px-2.5 py-0.5 uppercase tracking-wider text-white">
+            {band.label}
+          </span>
+        )}
+        {latest?.incomplete && (
+          <span className="rounded-full border border-[var(--sx-border-strong)] bg-[var(--sx-well)] px-2.5 py-0.5 uppercase tracking-wider text-brand-100">
+            {latest.progressPct ?? 0}% complete
+          </span>
+        )}
+        {latest?.delta != null && !latest.incomplete && (
+          <span className="rounded-full border border-[var(--sx-border)] bg-[var(--sx-well)] px-2.5 py-0.5 text-white tabular-nums">
+            {latest.delta >= 0 ? `+${latest.delta}` : `−${Math.abs(latest.delta)}`} vs last
+          </span>
+        )}
+        {gap != null && gap > 0 && (
+          <span className="text-brand-200 tabular-nums">{gap} pts to target</span>
+        )}
+        {gap != null && gap <= 0 && (
+          <span className="rounded-full bg-white px-2.5 py-0.5 font-medium uppercase tracking-wider text-[#060530]">
+            Target reached
+          </span>
+        )}
+        {!latest && (
+          <span className="text-brand-200">
+            Score telemetry begins after your first mock exam.
+          </span>
+        )}
+      </div>
+
+      <div className="mt-6 h-[196px]">
+        {trend.length < 1 ? (
+          <div className="grid h-full place-content-center justify-items-center rounded-md border border-dashed border-[var(--sx-border-strong)] bg-[var(--sx-well)]/70 px-4 text-center">
+            <BarChart3 className="mb-2 h-5 w-5 text-brand-200" />
+            <div className="text-sm font-medium text-white">No trend data yet</div>
+            <p className="mt-1 max-w-xs text-xs text-brand-200">
+              Finish a mock exam and your 400–1600 trajectory will plot here.
+            </p>
+            <Link to="/practice" className="sx-pill-primary mt-4 px-4 py-2 text-xs">
+              Take a mock <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        ) : (
+          <>
+            {completedCount === 1 ? (
+              <p className="mb-2 font-mono text-[11px] text-brand-200">
+                {latest?.source === "mock"
+                  ? "One scored mock logged — complete another to plot delta."
+                  : "One set logged. Full mocks plot the 400–1600 score curve."}
+              </p>
+            ) : null}
+            <ResponsiveContainer width="100%" height="100%" minHeight={196}>
+              <AreaChart data={chartTrend} margin={{ top: 10, right: 12, bottom: 0, left: -12 }}>
                 <defs>
-                  <linearGradient id="dashTrend" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#C6C5DA" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#C6C5DA" stopOpacity={0} />
+                  <linearGradient id="sxTrendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="#535291" strokeOpacity={0.55} vertical={false} />
+                <CartesianGrid
+                  stroke="rgba(198,197,218,0.14)"
+                  strokeDasharray="3 3"
+                  vertical={false}
+                />
                 <XAxis
                   dataKey="label"
-                  axisLine={false}
+                  axisLine={{ stroke: "rgba(198,197,218,0.18)" }}
                   tickLine={false}
-                  tick={{ fill: "#C6C5DA", fontSize: 11, fontWeight: 600 }}
+                  tick={{ fill: "#9F9FC2", fontSize: 10, fontFamily: "Geist Mono, monospace" }}
                   dy={6}
                 />
                 <YAxis
@@ -504,15 +582,15 @@ function ProgressPanel({
                   ticks={[400, 800, 1200, 1600]}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "#C6C5DA", fontSize: 10 }}
+                  tick={{ fill: "#9F9FC2", fontSize: 10, fontFamily: "Geist Mono, monospace" }}
                 />
                 <Tooltip content={<ChartTip suffix=" / 1600" />} />
                 <Area
                   type="monotone"
                   dataKey="score"
                   stroke="#FFFFFF"
-                  strokeWidth={2.5}
-                  fill="url(#dashTrend)"
+                  strokeWidth={2}
+                  fill="url(#sxTrendFill)"
                   dot={(props: {
                     cx?: number;
                     cy?: number;
@@ -526,35 +604,32 @@ function ProgressPanel({
                         key={props.index}
                         cx={props.cx}
                         cy={props.cy}
-                        r={4}
-                        fill="#0B0761"
-                        stroke={incomplete ? "#94a3b8" : "#FFFFFF"}
+                        r={3.5}
+                        fill="#060530"
+                        stroke={incomplete ? "#9F9FC2" : "#FFFFFF"}
                         strokeWidth={2}
                         strokeDasharray={incomplete ? "3 2" : undefined}
                       />
                     );
                   }}
-                  activeDot={{ r: 6, fill: "#535291", stroke: "#fff", strokeWidth: 2.5 }}
-                  animationDuration={900}
+                  activeDot={{ r: 5, fill: "#FFFFFF", stroke: "#060530", strokeWidth: 2 }}
+                  animationDuration={800}
                 />
               </AreaChart>
             </ResponsiveContainer>
-            </>
-          )}
-        </div>
+          </>
+        )}
       </div>
-    </Panel>
+    </section>
   );
 }
 
-/** Radial accuracy gauge + per-section split. */
 function AccuracyPanel({
   accuracy,
 }: {
   accuracy: { overall: number; rw: number | null; math: number | null; answered: number } | null;
 }) {
   const pct = accuracy?.overall ?? 0;
-  const tone: Tone = pct >= 90 ? "excellent" : pct >= 75 ? "good" : pct >= 60 ? "fair" : "low";
   const label =
     pct >= 90
       ? "Excellent"
@@ -567,80 +642,92 @@ function AccuracyPanel({
             : "No data";
 
   return (
-    <Panel className="lg:col-span-2">
-      <PanelHead label="Overall accuracy" icon={Target} />
+    <section className="sx-panel flex flex-col justify-between p-5 md:p-6 lg:col-span-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="sx-eyebrow">02 // Accuracy</div>
+          <h2 className="mt-1 text-base font-medium tracking-tight text-white">
+            Section precision
+          </h2>
+        </div>
+        <Target className="h-4 w-4 text-brand-200" />
+      </div>
 
-      <div className="relative mx-auto mt-4 h-[164px] w-[164px]">
+      <div className="relative mx-auto my-4 h-[156px] w-[156px]">
         <ResponsiveContainer width="100%" height="100%">
           <RadialBarChart
             data={[{ name: "accuracy", value: pct }]}
-            innerRadius="74%"
+            innerRadius="78%"
             outerRadius="100%"
             startAngle={90}
             endAngle={-270}
           >
-            <defs>
-              {/* Light end of the ramp, so the arc stays legible against the
-                  #090654 track it sits on. */}
-              <linearGradient id="dashGauge" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FFFFFF" />
-                <stop offset="100%" stopColor="#C6C5DA" />
-              </linearGradient>
-            </defs>
             <PolarAngleAxis type="number" domain={[0, 100]} tick={false} axisLine={false} />
             <RadialBar
               dataKey="value"
-              cornerRadius={14}
-              fill="url(#dashGauge)"
-              background={{ fill: "#090654" }}
-              animationDuration={1100}
+              cornerRadius={4}
+              fill="#FFFFFF"
+              background={{ fill: "rgba(198,197,218,0.12)" }}
+              animationDuration={900}
             />
           </RadialBarChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 grid place-content-center text-center">
-          <div className="text-3xl font-black leading-none text-white">
+          <div className="font-mono text-3xl font-light leading-none text-white tabular-nums">
             <AnimatedNumber value={pct} suffix="%" />
           </div>
-          <div className="mt-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-100">
+          <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-brand-200">
             {label}
           </div>
         </div>
       </div>
 
-      <div className="mt-5 space-y-3">
-        <MeterRow label="Reading & Writing" value={accuracy?.rw ?? null} barClass="bg-white" />
-        <MeterRow label="Math" value={accuracy?.math ?? null} barClass="bg-brand-200" />
+      <div className="space-y-3.5">
+        <HairlineMeter label="Reading & Writing" value={accuracy?.rw ?? null} fillClass="bg-white" />
+        <HairlineMeter label="Math" value={accuracy?.math ?? null} fillClass="bg-brand-200" />
       </div>
 
-      <p className="mt-4 text-[11px] text-brand-100">
+      <p className="mt-4 border-t border-[var(--sx-border)] pt-3 font-mono text-[11px] text-brand-200">
         {accuracy
           ? `Across ${accuracy.answered.toLocaleString()} graded answers.`
-          : "Answer some questions to see this."}
+          : "Answer questions to populate precision metrics."}
       </p>
       <span className="sr-only">
         Accuracy {pct} percent, rated {label}.
       </span>
-    </Panel>
+    </section>
   );
 }
 
-/** Today's daily test — the one saturated surface on the page. */
-function LessonsShortcutPanel() {
+function HairlineMeter({
+  label,
+  value,
+  max = 100,
+  fillClass = "bg-white",
+  display,
+}: {
+  label: string;
+  value: number | null;
+  max?: number;
+  fillClass?: string;
+  display?: string;
+}) {
+  const pct = value == null ? 0 : Math.max(0, Math.min(100, (value / max) * 100));
   return (
-    <Panel interactive>
-      <PanelHead label="Lessons" icon={BookOpen} />
-      <h3 className="mt-3 text-lg font-black text-white">Taught walkthroughs</h3>
-      <p className="mt-1 text-sm text-brand-100">
-        Reading & Writing and Math topics with notes, video, and a playlist.
-      </p>
-      <Link
-        to="/lessons"
-        className="group mt-4 inline-flex items-center gap-2 text-sm font-bold text-brand-200"
-      >
-        Browse lessons
-        <ArrowRight className="arrow-slide h-4 w-4" />
-      </Link>
-    </Panel>
+    <div>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="truncate text-brand-100">{label}</span>
+        <span className="shrink-0 font-mono font-medium tabular-nums text-white">
+          {display ?? (value == null ? "—" : `${value}%`)}
+        </span>
+      </div>
+      <div className="sx-meter-track mt-1.5">
+        <div
+          className={`h-full transition-[width] duration-700 ${fillClass}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -655,104 +742,132 @@ function DailyPanel({
 }) {
   const unavailable = !dailyExists;
   const title = unavailable
-    ? "No daily test today"
+    ? "No daily set scheduled"
     : done
-      ? "Today's done."
-      : "Keep your streak alive";
+      ? "Today's set complete."
+      : "Keep your streak active";
   const subtitle = unavailable
-    ? "Check back when your teacher posts today's set — or jump into Practice."
+    ? "Check back when your teacher posts today's set — or launch a custom practice drill."
     : done
-      ? `You're ${streak} ${streak === 1 ? "day" : "days"} deep. Come back tomorrow to extend it.`
-      : "A quick mixed set. 10–15 minutes, and it feeds your streak.";
+      ? `Current streak: ${streak} ${streak === 1 ? "day" : "days"}. Return tomorrow to extend it.`
+      : "A focused 10–15 minute mixed set that advances your daily streak.";
   const ctaTo = unavailable || done ? "/practice" : "/practice/daily";
   const ctaLabel = unavailable ? "Browse practice" : done ? "Practice more" : "Start today's test";
+  const statusTag = unavailable ? "STANDBY" : done ? "COMPLETE" : "ACTIVE";
 
   return (
-    <Panel tone="brand" className="overflow-hidden lg:col-span-2">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="drift absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-        <div className="spin-slow absolute -bottom-24 -left-16 h-56 w-56 rounded-full border border-white/10" />
-      </div>
-      <div className="relative flex h-full flex-col">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ring-1 ring-white/20">
-              <Sparkles className="h-3 w-3" /> Today's daily test
+    <section className="sx-panel sx-grid-bg flex flex-col justify-between p-5 md:p-6 lg:col-span-7">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <span className="sx-eyebrow">06 // Daily Mission</span>
+            <span className="rounded-full border border-[var(--sx-border-strong)] bg-[var(--sx-well)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white">
+              {statusTag}
             </span>
-            <h2 className="mt-3 text-2xl font-black tracking-tight text-white">{title}</h2>
-            <p className="mt-1.5 max-w-md text-sm text-brand-100">{subtitle}</p>
           </div>
-          {/* Lit state reads through fill rather than a warm hue — the palette
-              is white + #0B0761 only. */}
-          <Flame
-            className={
-              "h-11 w-11 shrink-0 " + (done && dailyExists ? "fill-white text-white" : "text-brand-200")
-            }
-          />
+          <h2 className="mt-3 text-2xl font-normal tracking-tight text-white">{title}</h2>
+          <p className="mt-1.5 max-w-md text-sm text-brand-100">{subtitle}</p>
         </div>
-        <Link
-          to={ctaTo}
-          className="group mt-6 inline-flex w-fit items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-brand-700 tap shadow-lg shadow-brand-900/30 hover:bg-brand-50"
-        >
+        <Flame
+          className={
+            "h-9 w-9 shrink-0 " + (done && dailyExists ? "fill-white text-white" : "text-brand-300")
+          }
+        />
+      </div>
+      <div className="mt-6">
+        <Link to={ctaTo} className="sx-pill-primary group px-5 py-2.5 text-sm">
           {ctaLabel}
           <ArrowRight className="arrow-slide h-4 w-4" />
         </Link>
       </div>
-    </Panel>
+    </section>
   );
 }
 
-/** Streak counter with the exam countdown tucked underneath. */
 function StreakPanel({
   current,
   longest,
-  daysToExam,
+  countdown,
 }: {
   current: number;
   longest: number;
-  daysToExam: number | null;
+  countdown: ExamCountdown;
 }) {
   return (
-    <Panel interactive>
-      <PanelHead label="Win streak" icon={Flame} tone="warm" />
-      <div className="mt-3 flex items-baseline gap-2">
-        <span className="pop-in text-5xl font-black leading-none text-white">
-          <AnimatedNumber value={current} />
-        </span>
-        <span className="text-sm text-brand-100">{current === 1 ? "day" : "days"}</span>
+    <section className="sx-panel flex flex-col justify-between p-5 md:p-6 lg:col-span-5">
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="sx-eyebrow">07 // Streak &amp; Exam</span>
+          <Flame className="h-4 w-4 text-brand-200" />
+        </div>
+        <div className="mt-3 flex items-baseline gap-2">
+          <span className="font-mono text-5xl font-light leading-none text-white tabular-nums">
+            <AnimatedNumber value={current} />
+          </span>
+          <span className="font-mono text-xs uppercase tracking-wider text-brand-200">
+            {current === 1 ? "day" : "days"}
+          </span>
+        </div>
+
+        <div className="mt-5">
+          <HairlineMeter
+            label="Personal record"
+            value={current}
+            max={Math.max(longest, current, 1)}
+            fillClass="bg-white"
+            display={`${longest} ${longest === 1 ? "day" : "days"}`}
+          />
+        </div>
       </div>
 
-      {/* Longest streak as the bar's ceiling, so the fill reads as
-          "how close am I to my own record". */}
-      <div className="mt-4">
-        <MeterRow
-          label="Personal best"
-          value={current}
-          max={Math.max(longest, current, 1)}
-          barClass="bg-gradient-to-r from-brand-200 to-white"
-          display={`${longest} ${longest === 1 ? "day" : "days"}`}
-        />
+      <div className="mt-5 flex items-center justify-between gap-3 rounded-md border border-[var(--sx-border)] bg-[var(--sx-well)] px-3.5 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <CalendarClock className="h-4 w-4 shrink-0 text-brand-200" />
+          <div className="min-w-0">
+            {countdown.status === "upcoming" ? (
+              <>
+                <div className="font-mono text-xs font-medium text-white tabular-nums">
+                  T-{countdown.days} {countdown.days === 1 ? "day" : "days"}
+                </div>
+                <div className="truncate font-mono text-[11px] text-brand-200">
+                  Target SAT: {countdown.formattedDate}
+                </div>
+              </>
+            ) : countdown.status === "today" ? (
+              <>
+                <div className="font-mono text-xs font-medium text-white">Exam day</div>
+                <div className="truncate font-mono text-[11px] text-brand-200">
+                  {countdown.formattedDate}
+                </div>
+              </>
+            ) : countdown.status === "passed" ? (
+              <>
+                <div className="font-mono text-xs font-medium text-white">Exam date passed</div>
+                <div className="truncate font-mono text-[11px] text-brand-200">
+                  {countdown.formattedDate} · pick your next SAT
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-mono text-xs font-medium text-white">No exam date set</div>
+                <div className="truncate font-mono text-[11px] text-brand-200">
+                  Choose an upcoming 2026–2028 SAT date
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <Link
+          to="/profile"
+          className="sx-pill-ghost shrink-0 px-3 py-1 text-[10px] uppercase tracking-wider"
+        >
+          {countdown.status === "upcoming" ? "Edit" : "Update"}
+        </Link>
       </div>
-
-      {/* Exam countdown sits in the deep shade so it reads as a nested box
-          inside the brand panel rather than a light cut-out. */}
-      <div className="mt-4 flex items-center gap-2 rounded-xl bg-brand-800 px-3 py-2.5 text-xs ring-1 ring-brand-400/40">
-        <CalendarClock className="h-4 w-4 shrink-0 text-brand-200" />
-        <span className="text-brand-100">
-          {daysToExam != null ? (
-            <>
-              <b className="text-white">{daysToExam}</b> days until your exam
-            </>
-          ) : (
-            "Set an exam date in your profile"
-          )}
-        </span>
-      </div>
-    </Panel>
+    </section>
   );
 }
 
-/** Per-skill accuracy radar. */
 function RadarPanel({
   data,
   hasData,
@@ -763,41 +878,40 @@ function RadarPanel({
   weakest: { skill: string; value: number } | null;
 }) {
   return (
-    <Panel className="lg:col-span-2">
-      <PanelHead
-        label="Skill radar"
-        icon={BarChart3}
-        hint={weakest ? `Weakest: ${weakest.skill} at ${weakest.value}%` : undefined}
-      />
-      <div className="mt-2 h-72">
+    <section className="sx-panel p-5 md:p-6 lg:col-span-6">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="sx-eyebrow">09 // Skill Matrix</div>
+          <h2 className="mt-1 text-base font-medium tracking-tight text-white">
+            Domain proficiency
+          </h2>
+        </div>
+        {weakest ? (
+          <span className="rounded-full border border-[var(--sx-border)] bg-[var(--sx-well)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-brand-100">
+            Focus: {weakest.skill} ({weakest.value}%)
+          </span>
+        ) : null}
+      </div>
+
+      <div className="mt-3 h-72">
         {!hasData ? (
-          <EmptyState
-            className="h-full"
-            icon={Target}
-            title="Radar is empty"
-            body="Answer questions across the eight SAT skill areas and your strengths map out here."
-            action={
-              <Link
-                to="/practice"
-                className="btn-ghost inline-flex items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-400 px-3.5 py-2 text-xs font-bold text-white"
-              >
-                Start practising
-              </Link>
-            }
-          />
+          <div className="grid h-full place-content-center justify-items-center rounded-md border border-dashed border-[var(--sx-border-strong)] bg-[var(--sx-well)]/70 px-4 text-center">
+            <Target className="mb-2 h-5 w-5 text-brand-200" />
+            <div className="text-sm font-medium text-white">Radar awaiting data</div>
+            <p className="mt-1 max-w-xs text-xs text-brand-200">
+              Answer questions across the eight SAT skill areas to map your strengths.
+            </p>
+            <Link to="/practice" className="sx-pill-ghost mt-4 px-4 py-2 text-xs">
+              Start practising
+            </Link>
+          </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <RadarChart data={data} outerRadius="74%">
-              <defs>
-                <linearGradient id="dashRadar" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="#C6C5DA" stopOpacity={0.16} />
-                </linearGradient>
-              </defs>
-              <PolarGrid stroke="#535291" />
+            <RadarChart data={data} outerRadius="72%">
+              <PolarGrid stroke="rgba(198,197,218,0.18)" />
               <PolarAngleAxis
                 dataKey="skill"
-                tick={{ fill: "#C6C5DA", fontSize: 10.5, fontWeight: 600 }}
+                tick={{ fill: "#C6C5DA", fontSize: 10, fontFamily: "Geist Mono, monospace" }}
               />
               <PolarRadiusAxis angle={90} domain={[0, 100]} tick={false} axisLine={false} />
               <Tooltip content={<ChartTip suffix="% accuracy" />} />
@@ -805,75 +919,104 @@ function RadarPanel({
                 name="Accuracy"
                 dataKey="value"
                 stroke="#FFFFFF"
-                fill="url(#dashRadar)"
-                strokeWidth={2}
-                animationDuration={900}
+                fill="#FFFFFF"
+                fillOpacity={0.14}
+                strokeWidth={1.75}
+                animationDuration={800}
               />
             </RadarChart>
           </ResponsiveContainer>
         )}
       </div>
-    </Panel>
+    </section>
   );
 }
 
-/** Recent mock exams, newest first. */
 function HistoryPanel({ mocks }: { mocks: Session[] }) {
+  const completed = mocks.filter((m) => m.completed_at).slice(0, 6);
+
   return (
-    <Panel>
-      <PanelHead label="Test history" icon={ClipboardList} tone="muted" />
-      {mocks.filter((m) => m.completed_at).length === 0 ? (
-        <EmptyState
-          className="mt-4"
-          icon={ClipboardList}
-          title="No completed tests yet"
-          body="Practice sets, daily tests, and mock exams all show up here once you finish them."
-          action={
-            <Link
-              to="/practice"
-              className="btn-brand group inline-flex items-center gap-1.5 rounded-lg bg-grad-brand px-3.5 py-2 text-xs font-bold text-white"
-            >
-              Take one <ArrowRight className="arrow-slide h-3.5 w-3.5" />
-            </Link>
-          }
-        />
+    <section className="sx-panel flex flex-col p-5 md:p-6 lg:col-span-6">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="sx-eyebrow">10 // Test Log</div>
+          <h2 className="mt-1 text-base font-medium tracking-tight text-white">Recent sessions</h2>
+        </div>
+        <ClipboardList className="h-4 w-4 text-brand-200" />
+      </div>
+
+      {completed.length === 0 ? (
+        <div className="mt-4 grid flex-1 place-content-center justify-items-center rounded-md border border-dashed border-[var(--sx-border-strong)] bg-[var(--sx-well)]/70 px-4 py-8 text-center">
+          <ClipboardList className="mb-2 h-5 w-5 text-brand-200" />
+          <div className="text-sm font-medium text-white">No completed sessions yet</div>
+          <p className="mt-1 max-w-xs text-xs text-brand-200">
+            Practice sets, daily tests, and full mocks appear here once completed.
+          </p>
+          <Link to="/practice" className="sx-pill-primary mt-4 px-4 py-2 text-xs">
+            Take one <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
       ) : (
-        <ul className="mt-2 divide-y divide-brand-400/30 stagger-fast">
-          {mocks
-            .filter((m) => m.completed_at)
-            .slice(0, 6)
-            .map((m) => (
+        <ul className="mt-4 divide-y divide-[var(--sx-border)] border-t border-[var(--sx-border)]">
+          {completed.map((m) => (
             <li
               key={m.id}
-              className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-brand-800"
+              className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-white/[0.025]"
             >
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-white">
-                  {m.completed_at ? format(new Date(m.completed_at), "MMM d, yyyy") : "—"}
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs uppercase tracking-wider text-white">
+                    {m.completed_at ? format(new Date(m.completed_at), "MMM d, yyyy") : "—"}
+                  </span>
+                  <span className="rounded border border-[var(--sx-border)] bg-[var(--sx-well)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-brand-200">
+                    {m.type}
+                  </span>
                 </div>
-                <div className="text-xs text-brand-100">
+                <div className="mt-0.5 truncate font-mono text-[11px] text-brand-200">
                   {m.type === "mock"
-                    ? `Mock · R&W ${m.rw_score ?? "—"} · Math ${m.math_score ?? "—"}`
-                    : `${m.type === "daily" ? "Daily" : "Practice"} · ${m.correct_count ?? "—"}/${m.total_questions ?? "—"} correct`}
+                    ? `R&W ${m.rw_score ?? "—"} · Math ${m.math_score ?? "—"}`
+                    : `${m.correct_count ?? "—"}/${m.total_questions ?? "—"} correct`}
                 </div>
               </div>
-              <div className="shrink-0 text-xl font-black tabular-nums text-white">
-                {m.type === "mock"
-                  ? (completedSessionScore(m) ?? "—")
-                  : (m.correct_count ?? "—")}
+              <div className="shrink-0 font-mono text-xl font-light tabular-nums text-white">
+                {m.type === "mock" ? (completedSessionScore(m) ?? "—") : (m.correct_count ?? "—")}
               </div>
             </li>
           ))}
         </ul>
       )}
-    </Panel>
+    </section>
   );
 }
 
-/**
- * Recharts tooltip. The default is a white box with a hard border; this matches
- * the app's rounded, shadowed surfaces instead.
- */
+function LessonsShortcutPanel() {
+  return (
+    <section className="sx-panel sx-panel-interactive flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between md:p-6 lg:col-span-12">
+      <div className="flex items-start gap-3.5">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-[var(--sx-border-strong)] bg-[var(--sx-well)] text-white">
+          <BookOpen className="h-4 w-4" />
+        </span>
+        <div>
+          <div className="sx-eyebrow">11 // Curriculum</div>
+          <h3 className="mt-0.5 text-base font-medium tracking-tight text-white">
+            Taught walkthroughs &amp; topic notes
+          </h3>
+          <p className="mt-0.5 text-xs text-brand-200">
+            Structured Reading &amp; Writing and Math lessons with video explanations and playlists.
+          </p>
+        </div>
+      </div>
+      <Link
+        to="/lessons"
+        className="sx-pill-ghost group shrink-0 self-start px-4 py-2 text-xs uppercase tracking-wider sm:self-auto"
+      >
+        Browse lessons
+        <ArrowRight className="arrow-slide h-3.5 w-3.5" />
+      </Link>
+    </section>
+  );
+}
+
 function ChartTip({
   active,
   payload,
@@ -889,38 +1032,37 @@ function ChartTip({
   const row = payload[0].payload;
   if (row?.anchor) return null;
   return (
-    <div className="rounded-xl border border-brand-400/40 bg-brand-600/95 px-3 py-2 shadow-float backdrop-blur">
+    <div className="rounded-md border border-[var(--sx-border-strong)] bg-[#060530]/95 px-3 py-2 backdrop-blur">
       {label != null && (
-        <div className="text-[10px] font-bold uppercase tracking-wider text-brand-200">{label}</div>
+        <div className="font-mono text-[10px] uppercase tracking-wider text-brand-200">{label}</div>
       )}
-      <div className="text-sm font-black tabular-nums text-white">
+      <div className="mt-0.5 font-mono text-sm font-medium tabular-nums text-white">
         {payload[0].value}
-        <span className="text-xs font-medium text-brand-100">{suffix}</span>
+        <span className="text-xs text-brand-200">{suffix}</span>
       </div>
     </div>
   );
 }
 
-/** Loading state that mirrors the real layout, so nothing jumps on arrival. */
 function DashboardSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-9 w-72" />
-        <Skeleton className="h-4 w-48" />
+      <div className="space-y-3 border-b border-[var(--sx-border)] pb-6">
+        <div className="sx-skeleton h-3 w-48 rounded" />
+        <div className="sx-skeleton h-9 w-72 rounded" />
+        <div className="sx-skeleton h-4 w-56 rounded" />
       </div>
-      <div className="grid gap-5 lg:grid-cols-5">
-        <Skeleton className="h-[360px] rounded-2xl lg:col-span-3" />
-        <Skeleton className="h-[360px] rounded-2xl lg:col-span-2" />
-      </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="sx-strip grid grid-cols-2 divide-x divide-[var(--sx-border)] lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-[74px] rounded-2xl" />
+          <div key={i} className="space-y-2 px-5 py-4">
+            <div className="sx-skeleton h-3 w-20 rounded" />
+            <div className="sx-skeleton h-8 w-16 rounded" />
+          </div>
         ))}
       </div>
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Skeleton className="h-52 rounded-2xl lg:col-span-2" />
-        <Skeleton className="h-52 rounded-2xl" />
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="sx-panel sx-skeleton h-[360px] lg:col-span-7" />
+        <div className="sx-panel sx-skeleton h-[360px] lg:col-span-5" />
       </div>
     </div>
   );
@@ -1050,9 +1192,11 @@ function TargetReachedDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onContinue()}>
-      <DialogContent className="border-brand-400/40 bg-brand-800 text-white">
+      <DialogContent className="border-brand-400/40 bg-[#090647] text-white">
         <DialogHeader>
-          <DialogTitle className="text-white">You reached {target}</DialogTitle>
+          <DialogTitle className="font-normal tracking-tight text-white">
+            You reached {target}
+          </DialogTitle>
           <DialogDescription className="text-brand-100">
             {atCeiling
               ? "1600 is the top of the SAT scale. There is no higher target."
@@ -1063,52 +1207,52 @@ function TargetReachedDialog({
           <div className="flex justify-end">
             <button
               type="button"
-              className="btn-brand rounded-full bg-brand-400 px-4 py-2 text-sm font-bold text-white"
+              className="rounded-full bg-white px-4 py-2 text-sm font-medium text-[#060530]"
               onClick={onContinue}
             >
               Continue
             </button>
           </div>
         ) : (
-        <form onSubmit={(event) => void save(event)} className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs font-bold text-white">
-              Reading 200–800
-              <input
-                className="mt-1 w-full rounded-lg border border-brand-400/40 bg-brand-900 px-3 py-2 text-sm text-white"
-                inputMode="numeric"
-                value={rw}
-                onChange={(event) => setRw(event.target.value.replace(/\D/g, "").slice(0, 3))}
-              />
-            </label>
-            <label className="block text-xs font-bold text-white">
-              Math 200–800
-              <input
-                className="mt-1 w-full rounded-lg border border-brand-400/40 bg-brand-900 px-3 py-2 text-sm text-white"
-                inputMode="numeric"
-                value={math}
-                onChange={(event) => setMath(event.target.value.replace(/\D/g, "").slice(0, 3))}
-              />
-            </label>
-          </div>
-          {error && <p className="text-sm font-semibold text-white">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="rounded-full px-4 py-2 text-sm font-bold text-white"
-              onClick={onContinue}
-            >
-              Continue
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-brand rounded-full bg-brand-400 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
-            >
-              {busy ? "Saving…" : "Set a new target"}
-            </button>
-          </div>
-        </form>
+          <form onSubmit={(event) => void save(event)} className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block font-mono text-xs text-brand-100">
+                Reading 200–800
+                <input
+                  className="mt-1 w-full rounded-md border border-brand-400/40 bg-[#050428] px-3 py-2 font-mono text-sm text-white"
+                  inputMode="numeric"
+                  value={rw}
+                  onChange={(event) => setRw(event.target.value.replace(/\D/g, "").slice(0, 3))}
+                />
+              </label>
+              <label className="block font-mono text-xs text-brand-100">
+                Math 200–800
+                <input
+                  className="mt-1 w-full rounded-md border border-brand-400/40 bg-[#050428] px-3 py-2 font-mono text-sm text-white"
+                  inputMode="numeric"
+                  value={math}
+                  onChange={(event) => setMath(event.target.value.replace(/\D/g, "").slice(0, 3))}
+                />
+              </label>
+            </div>
+            {error && <p className="font-mono text-xs text-white">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="rounded-full px-4 py-2 text-sm font-medium text-brand-100 hover:text-white"
+                onClick={onContinue}
+              >
+                Continue
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-full bg-white px-4 py-2 text-sm font-medium text-[#060530] disabled:opacity-60"
+              >
+                {busy ? "Saving…" : "Set a new target"}
+              </button>
+            </div>
+          </form>
         )}
       </DialogContent>
     </Dialog>

@@ -30,6 +30,7 @@ export function FocusNextPanel({
   latestScore,
   targetScore,
   className,
+  variant = "default",
 }: {
   /** Rule-based next actions. Always rendered — they don't depend on the model. */
   recs: FocusRec[];
@@ -38,6 +39,7 @@ export function FocusNextPanel({
   latestScore: number | null;
   targetScore: number | null;
   className?: string;
+  variant?: "default" | "spacexai";
 }) {
   const [suggestion, setSuggestion] = useState("");
   const [suggestState, setSuggestState] = useState<"idle" | "loading" | "error">("idle");
@@ -123,6 +125,179 @@ export function FocusNextPanel({
     "Build me a study plan for this week",
     targetScore ? `What's between me and ${targetScore}?` : "How do I raise my score fastest?",
   ];
+
+  if (variant === "spacexai") {
+    return (
+      <section className={`sx-panel p-5 md:p-6 ${className ?? ""}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="sx-eyebrow">08 // BEYOND AI</div>
+            <h2 className="mt-1 text-lg font-medium tracking-tight text-white">
+              Focus next &amp; study console
+            </h2>
+            <p className="mt-0.5 text-xs text-brand-200">
+              Live recommendations from Beyond AI, plus direct Q&amp;A.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {chatting ? (
+              <button
+                type="button"
+                onClick={() => {
+                  sentContext.current = false;
+                  reset();
+                }}
+                className="sx-pill-ghost px-3 py-1.5 text-[11px] uppercase tracking-wider"
+              >
+                <RotateCcw className="h-3 w-3" /> Clear
+              </button>
+            ) : null}
+            <Link
+              to="/beyond-ai"
+              className="sx-pill-ghost group px-3.5 py-1.5 text-[11px] uppercase tracking-wider"
+            >
+              {chatting ? "Full console" : "Open Beyond AI"}
+              <ArrowRight className="arrow-slide h-3 w-3" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-md border border-[var(--sx-border)] bg-[var(--sx-well)] px-4 py-3.5 text-sm leading-relaxed text-brand-100">
+          <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-brand-200">
+            <Sparkles className="h-3 w-3 text-white" /> Beyond AI recommends
+          </div>
+          {suggestState === "loading" && (
+            <span className="inline-flex items-center gap-2 font-mono text-xs text-brand-200">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading your results…
+            </span>
+          )}
+          {suggestState === "error" && (
+            <span>
+              Beyond AI isn&apos;t available right now — the ranked steps below still apply, and your{" "}
+              <Link to="/analysis" className="font-medium text-white underline underline-offset-4">
+                analysis page
+              </Link>{" "}
+              has the full breakdown.
+            </span>
+          )}
+          {suggestState === "idle" &&
+            (suggestion ? (
+              <MathText block className="ai-prose">
+                {suggestion}
+              </MathText>
+            ) : (
+              <span>
+                Complete a practice set and Beyond AI will tell you exactly what to work on next.
+              </span>
+            ))}
+        </div>
+
+        <div className="mt-4 divide-y divide-[var(--sx-border)] overflow-hidden rounded-md border border-[var(--sx-border)] bg-[var(--sx-well)]/60">
+          {recs.map((r, i) => (
+            <Link
+              key={i}
+              to={r.to}
+              className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-white/[0.04]"
+            >
+              <span className="font-mono text-xs font-medium text-brand-300 tabular-nums">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-white">{r.title}</span>
+                <span className="mt-0.5 block text-xs text-brand-200">{r.desc}</span>
+              </span>
+              <ArrowRight className="arrow-slide h-4 w-4 shrink-0 text-brand-200 group-hover:text-white" />
+            </Link>
+          ))}
+        </div>
+
+        {chatting && (
+          <div
+            ref={scrollRef}
+            className="mt-4 max-h-[22rem] space-y-3 overflow-y-auto border-t border-[var(--sx-border)] pr-1 pt-4"
+            aria-live="polite"
+            aria-atomic="false"
+          >
+            {messages.map((m, i) => (
+              <ChatTurn
+                key={i}
+                role={m.role}
+                content={m.content}
+                strip={/^My current stats — [^\n]*\n\n/}
+              />
+            ))}
+          </div>
+        )}
+
+        {error && (
+          <p className="mt-3 rounded-md border border-brand-300/40 bg-[var(--sx-well)] px-3 py-2.5 font-mono text-xs text-white">
+            {error}
+          </p>
+        )}
+
+        {!chatting && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {chips.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => submit(q)}
+                disabled={streaming}
+                className="sx-pill-ghost px-3 py-1.5 text-left text-[11px] disabled:opacity-60"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form
+          className="mt-4 flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(draft);
+          }}
+        >
+          <label className="sr-only" htmlFor="focus-next-input">
+            Ask Beyond AI
+          </label>
+          <textarea
+            id="focus-next-input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submit(draft);
+              }
+            }}
+            rows={1}
+            placeholder="Ask Beyond AI anything…"
+            className="min-h-[2.625rem] flex-1 resize-y rounded-md border border-[var(--sx-border-strong)] bg-[var(--sx-well)] px-3.5 py-2.5 text-sm text-white placeholder:text-brand-300 focus:border-white/60 focus:outline-none"
+          />
+          {streaming ? (
+            <button
+              type="button"
+              onClick={stop}
+              aria-label="Stop generating"
+              className="sx-pill-ghost h-10 w-10 shrink-0"
+            >
+              <Square className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!draft.trim()}
+              aria-label="Send"
+              className="sx-pill-primary h-10 w-10 shrink-0 disabled:opacity-40"
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
+          )}
+        </form>
+      </section>
+    );
+  }
 
   return (
     <Panel className={className}>

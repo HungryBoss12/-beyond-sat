@@ -500,7 +500,7 @@ describe("Gate 2 Pentest Remediations (PT-01 through PT-07)", () => {
               {
                 id: "state-1",
                 user_id: "00000000-0000-4000-8000-0000000000a1",
-                card_id: "card-1",
+                card_id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
                 due: futureDue,
                 stability: 2,
                 difficulty: 5,
@@ -528,7 +528,7 @@ describe("Gate 2 Pentest Remediations (PT-01 through PT-07)", () => {
           authorization: "Bearer student-tok",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ cardId: "card-1", rating: 4 }),
+        body: JSON.stringify({ cardId: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1", rating: 4 }),
       }),
       { SUPABASE_URL: "http://supabase.local", SUPABASE_PUBLISHABLE_KEY: "anon" },
     );

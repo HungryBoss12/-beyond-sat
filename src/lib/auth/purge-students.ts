@@ -1,11 +1,9 @@
+import { serviceRestHeaders } from "@/lib/server-env";
+
 type PurgeEnv = { SUPABASE_URL: string; SUPABASE_SERVICE_ROLE_KEY: string };
 
 function serviceHeaders(env: PurgeEnv): Record<string, string> {
-  return {
-    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-    authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-    "content-type": "application/json",
-  };
+  return serviceRestHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
 /** Deletes the profile photos a removed account left in storage. A failure here never blocks the purge. */

@@ -7,6 +7,8 @@ import { jsonResponse, requireUser, restFetch } from "../rest";
 import { fetchDueSession } from "../session";
 import type { ReviewRating, SessionCard } from "../types";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function handleVocabSession(request: Request, env: unknown): Promise<Response> {
   if (request.method !== "GET") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -25,8 +27,11 @@ export async function handleVocabSession(request: Request, env: unknown): Promis
 
   try {
     const url = new URL(request.url);
-    const deckId = url.searchParams.get("deckId") ?? undefined;
-    const rows = await fetchDueSession(auth.config, auth.token, auth.user.id, deckId ?? undefined);
+    const deckId = url.searchParams.get("deckId")?.trim() || undefined;
+    if (deckId && !UUID_RE.test(deckId)) {
+      return jsonResponse({ error: "Invalid deck ID" }, 400);
+    }
+    const rows = await fetchDueSession(auth.config, auth.token, auth.user.id, deckId);
     const cards: SessionCard[] = rows
       .filter((r) => r.vocab_cards)
       .map((r) => ({
@@ -79,9 +84,10 @@ export async function handleVocabReview(request: Request, env: unknown): Promise
   if (!read.ok) return jsonResponse(jsonReadError(read.status), read.status);
   const body = read.value ?? {};
 
-  const cardId = typeof body.cardId === "string" ? body.cardId : "";
+  const cardId = typeof body.cardId === "string" ? body.cardId.trim() : "";
   const rating = body.rating;
   if (!cardId) return jsonResponse({ error: "cardId required" }, 400);
+  if (!UUID_RE.test(cardId)) return jsonResponse({ error: "Invalid card ID" }, 400);
   if (![1, 2, 3, 4].includes(rating as number)) {
     return jsonResponse({ error: "rating must be 1-4" }, 400);
   }

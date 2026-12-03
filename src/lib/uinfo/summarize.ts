@@ -1,4 +1,10 @@
-import { callRpc, readEnv, readSupabaseConfig, type VerifiedUser } from "@/lib/server-env";
+import {
+  callRpc,
+  readEnv,
+  readSupabaseConfig,
+  serviceRestHeaders,
+  type VerifiedUser,
+} from "@/lib/server-env";
 import { DEFAULT_MODELS } from "@/lib/ai/router";
 import { jsonReadError, readJsonLimited } from "@/lib/http/read-json";
 import { sharedRateLimit } from "@/lib/shared-rate-limit";
@@ -6,7 +12,9 @@ import { userIsBanned } from "@/lib/vocab/rest";
 
 const FLUSH_COUNT = 24;
 const FLUSH_AGE_MS = 12 * 60 * 60 * 1000;
+const DELETE_CHUNK_SIZE = 100;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type LogRow = { id: string; k: string; d: string; created_at: string };
 
@@ -20,21 +28,6 @@ function json(
     ...(typeof init === "number" ? {} : (init?.headers ?? {})),
   };
   return new Response(JSON.stringify(body), { status, headers });
-}
-
-function isOpaqueSupabaseKey(value: string): boolean {
-  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
-}
-
-function restHeaders(key: string): HeadersInit {
-  const headers: Record<string, string> = {
-    apikey: key,
-    "content-type": "application/json",
-  };
-  if (!isOpaqueSupabaseKey(key)) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-  return headers;
 }
 
 export async function handleUinfoFlush(request: Request, env: unknown): Promise<Response> {
@@ -75,6 +68,9 @@ export async function handleUinfoFlush(request: Request, env: unknown): Promise<
     if (!read.ok) {
       if (read.status === 413) return json(jsonReadError(413), 413);
     } else if (read.value?.userId && read.value.userId !== user.id) {
+      if (typeof read.value.userId !== "string" || !UUID_RE.test(read.value.userId)) {
+        return json({ error: "Invalid user ID" }, 400);
+      }
       const admin = await callRpc<boolean>(config, "bs_is_admin", token);
       if (!admin) return json({ error: "Forbidden" }, 403);
       targetId = read.value.userId;
@@ -91,7 +87,7 @@ export async function loadUinfoSummary(env: unknown, userId: string): Promise<st
   if (!url || !key) return "";
   const res = await fetch(
     `${url}/rest/v1/uinfo?user_id=eq.${encodeURIComponent(userId)}&select=summary`,
-    { headers: restHeaders(key) },
+    { headers: serviceRestHeaders(key) },
   );
   if (!res.ok) return "";
   const rows = (await res.json()) as { summary?: string }[];
@@ -106,7 +102,7 @@ async function flushUinfo(
 ): Promise<{ flushed: boolean; pending: number }> {
   const logsRes = await fetch(
     `${url}/rest/v1/uinfo_log?user_id=eq.${encodeURIComponent(userId)}&select=id,k,d,created_at&order=created_at.asc`,
-    { headers: restHeaders(key) },
+    { headers: serviceRestHeaders(key) },
   );
   if (!logsRes.ok) return { flushed: false, pending: 0 };
   const logs = (await logsRes.json()) as LogRow[];
@@ -118,7 +114,7 @@ async function flushUinfo(
 
   const prevRes = await fetch(
     `${url}/rest/v1/uinfo?user_id=eq.${encodeURIComponent(userId)}&select=summary`,
-    { headers: restHeaders(key) },
+    { headers: serviceRestHeaders(key) },
   );
   const prev = prevRes.ok
     ? ((await prevRes.json()) as { summary?: string }[])[0]?.summary ?? ""
@@ -141,19 +137,29 @@ async function flushUinfo(
     summary = `Recent activity codes: ${lines.slice(0, 400)}.`;
   }
 
-  await fetch(`${url}/rest/v1/uinfo?on_conflict=user_id`, {
+  const upsertRes = await fetch(`${url}/rest/v1/uinfo?on_conflict=user_id`, {
     method: "POST",
-    headers: { ...restHeaders(key), Prefer: "resolution=merge-duplicates" },
+    headers: { ...serviceRestHeaders(key), Prefer: "resolution=merge-duplicates" },
     body: JSON.stringify({ user_id: userId, summary, updated_at: new Date().toISOString() }),
   });
+  if (!upsertRes.ok) {
+    console.error(`[uinfo] summary upsert failed (${upsertRes.status})`);
+    return { flushed: false, pending: logs.length };
+  }
 
-  await fetch(
-    `${url}/rest/v1/uinfo_log?id=in.(${logs.map((row) => encodeURIComponent(row.id)).join(",")})`,
-    {
-      method: "DELETE",
-      headers: restHeaders(key),
-    },
-  );
+  for (let i = 0; i < logs.length; i += DELETE_CHUNK_SIZE) {
+    const chunk = logs.slice(i, i + DELETE_CHUNK_SIZE);
+    const delRes = await fetch(
+      `${url}/rest/v1/uinfo_log?id=in.(${chunk.map((row) => encodeURIComponent(row.id)).join(",")})`,
+      {
+        method: "DELETE",
+        headers: serviceRestHeaders(key),
+      },
+    );
+    if (!delRes.ok) {
+      console.error(`[uinfo] log cleanup chunk failed (${delRes.status})`);
+    }
+  }
 
   return { flushed: true, pending: 0 };
 }

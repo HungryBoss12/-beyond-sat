@@ -1,3 +1,5 @@
+import { serviceRestHeaders } from "@/lib/server-env";
+
 /** Writes missing month charges and reprices this month's open ones. */
 export async function applyRecurringFees(env: unknown): Promise<void> {
   const record = (env ?? {}) as { SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string };
@@ -9,11 +11,7 @@ export async function applyRecurringFees(env: unknown): Promise<void> {
     `${record.SUPABASE_URL}/rest/v1/rpc/billing_apply_recurring_fees_system`,
     {
       method: "POST",
-      headers: {
-        apikey: record.SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${record.SUPABASE_SERVICE_ROLE_KEY}`,
-        "content-type": "application/json",
-      },
+      headers: serviceRestHeaders(record.SUPABASE_SERVICE_ROLE_KEY),
       body: "{}",
     },
   );

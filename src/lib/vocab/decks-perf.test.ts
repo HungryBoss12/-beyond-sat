@@ -20,7 +20,7 @@ const { startVocabReminderPoll } = await import("./reminders");
 const migrationSql = readFileSync(
   "supabase/migrations/20261130181710_vocab_rls_and_deck_overview_perf.sql",
   "utf8",
-);
+).replace(/\r\n/g, "\n");
 
 function sqlFunctionBody(qualifiedName: string): string {
   const marker = `FUNCTION ${qualifiedName}(`;

@@ -1,4 +1,10 @@
-import { readEnv, readSupabaseConfig, verifySupabaseUser, readBearerToken } from "@/lib/server-env";
+import {
+  readEnv,
+  readSupabaseConfig,
+  serviceRestHeaders,
+  verifySupabaseUser,
+  readBearerToken,
+} from "@/lib/server-env";
 import { sharedRateLimit } from "@/lib/shared-rate-limit";
 import { loadUinfoSummary } from "@/lib/uinfo/summarize";
 import { userIsBanned } from "@/lib/vocab/rest";
@@ -23,23 +29,7 @@ type CacheRow = {
   updated_at: string;
 };
 
-function isOpaqueSupabaseKey(value: string): boolean {
-  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
-}
-
-/** PostgREST headers for the service role (or any server-side Supabase key). */
-function restHeaders(key: string): HeadersInit {
-  const headers: Record<string, string> = {
-    apikey: key,
-    "content-type": "application/json",
-  };
-  /* New opaque keys are not JWTs — sending `Authorization: Bearer sb_secret_…`
-     makes PostgREST reject the call. Legacy `eyJ…` service_role JWTs still need Bearer. */
-  if (!isOpaqueSupabaseKey(key)) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-  return headers;
-}
+const restHeaders = serviceRestHeaders;
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {

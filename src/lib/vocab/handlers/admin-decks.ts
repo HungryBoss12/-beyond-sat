@@ -19,6 +19,8 @@ type CardPatch = {
   set_label?: unknown;
 };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function handleVocabAdminDeck(
   request: Request,
   env: unknown,
@@ -26,6 +28,7 @@ export async function handleVocabAdminDeck(
 ): Promise<Response> {
   const auth = await requireStaff(request, env);
   if (!auth.ok) return auth.response;
+  if (!UUID_RE.test(deckId)) return jsonResponse({ error: "Invalid deck ID" }, 400);
 
   const limit = await sharedRateLimit(env, `vocab-admin:${auth.user.id}`, 60, 20);
   if (!limit.ok) {
@@ -90,6 +93,7 @@ export async function handleVocabAdminCard(
 ): Promise<Response> {
   const auth = await requireStaff(request, env);
   if (!auth.ok) return auth.response;
+  if (!UUID_RE.test(cardId)) return jsonResponse({ error: "Invalid card ID" }, 400);
 
   const limit = await sharedRateLimit(env, `vocab-admin:${auth.user.id}`, 60, 20);
   if (!limit.ok) {

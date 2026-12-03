@@ -1,3 +1,5 @@
+import { serviceRestHeaders } from "@/lib/server-env";
+
 /** Tells students their support lesson starts within five minutes. One notice per session. */
 export async function notifySupportStarting(env: unknown): Promise<void> {
   const record = (env ?? {}) as { SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string };
@@ -7,11 +9,7 @@ export async function notifySupportStarting(env: unknown): Promise<void> {
   }
   const response = await fetch(`${record.SUPABASE_URL}/rest/v1/rpc/support_notify_starting_soon`, {
     method: "POST",
-    headers: {
-      apikey: record.SUPABASE_SERVICE_ROLE_KEY,
-      authorization: `Bearer ${record.SUPABASE_SERVICE_ROLE_KEY}`,
-      "content-type": "application/json",
-    },
+    headers: serviceRestHeaders(record.SUPABASE_SERVICE_ROLE_KEY),
     body: "{}",
   });
   if (!response.ok) {

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, Download } from "lucide-react";
 import { toast } from "sonner";
@@ -16,6 +16,10 @@ import { tashkentToday } from "@/lib/billing/dates";
 import { formatUzs } from "@/lib/billing/money";
 
 export const Route = createFileRoute("/_authenticated/admin/payments/ledger")({
+  beforeLoad: ({ context }) => {
+    const role = (context as { staffRole?: string }).staffRole;
+    if (role && role !== "admin") throw redirect({ to: "/admin/payments" });
+  },
   component: LedgerPage,
 });
 

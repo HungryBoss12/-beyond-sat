@@ -31,6 +31,26 @@ export function readEnv(env: unknown, key: string): string | undefined {
 
 export type SupabaseConfig = { url: string; anonKey: string };
 
+/** True for Supabase's opaque API keys (`sb_publishable_…` / `sb_secret_…`) which are not JWTs. */
+export function isOpaqueSupabaseKey(value: string): boolean {
+  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
+}
+
+/**
+ * PostgREST/Storage headers for a server-side Supabase key (service_role JWT or opaque `sb_secret_`).
+ * Sending `Authorization: Bearer sb_secret_…` makes PostgREST reject the request as a malformed JWT.
+ */
+export function serviceRestHeaders(key: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: key,
+    "content-type": "application/json",
+  };
+  if (!isOpaqueSupabaseKey(key)) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
+
 export function readSupabaseConfig(env: unknown): SupabaseConfig | null {
   const url = readEnv(env, "SUPABASE_URL") ?? readEnv(env, "VITE_SUPABASE_URL");
   const anonKey =

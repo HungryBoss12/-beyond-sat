@@ -956,7 +956,7 @@ function GoalsForm({
           {validRw && validMath ? `${rw + math} / 1600` : "—"}
         </span>
       </div>
-      <label className="block">
+      <div>
         <span className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-brand-100">
           Exam date
         </span>
@@ -975,10 +975,16 @@ function GoalsForm({
             value={examDate}
             onValueChange={setExamDate}
             placeholder="Select an exam date…"
-            options={dateOptions.map((d) => ({
-              value: d.exam_date,
-              label: `${format(parseLocalDate(d.exam_date), "MMM d, yyyy")}${d.label ? ` — ${d.label}` : ""}`,
-            }))}
+            options={dateOptions.map((d) => {
+              const parsed = parseLocalDate(d.exam_date);
+              const formatted = Number.isNaN(parsed.getTime())
+                ? d.exam_date
+                : format(parsed, "MMM d, yyyy");
+              return {
+                value: d.exam_date,
+                label: `${formatted}${d.label ? ` — ${d.label}` : ""}`,
+              };
+            })}
           />
         )}
         {dateOptions.length > 0 && (
@@ -993,7 +999,7 @@ function GoalsForm({
             {manual ? "Choose from published dates" : "My date isn't listed — enter it myself"}
           </button>
         )}
-      </label>
+      </div>
       <div className="flex justify-end">
         <SaveButton saving={saving} />
       </div>

@@ -53,6 +53,8 @@ export function AdminSelect({
     ? "cursor-pointer rounded-md text-sm text-white outline-none transition-colors duration-150 focus:bg-brand-700 focus:text-white data-[highlighted]:bg-brand-700 data-[highlighted]:text-white data-[disabled]:opacity-40"
     : "cursor-pointer rounded-md text-sm text-brand-900 outline-none transition-colors duration-150 focus:bg-brand-100 focus:text-brand-900 data-[highlighted]:bg-brand-100 data-[highlighted]:text-brand-900 data-[disabled]:opacity-40";
 
+  const selected = options.find((opt) => opt.value === value);
+
   return (
     <div className={className}>
       {label ? (
@@ -65,7 +67,7 @@ export function AdminSelect({
           {label}
         </div>
       ) : null}
-      <Select value={value || undefined} onValueChange={onValueChange} disabled={disabled}>
+      <Select value={value ?? ""} onValueChange={onValueChange} disabled={disabled}>
         <SelectTrigger
           className={cn(
             triggerBase,
@@ -73,7 +75,9 @@ export function AdminSelect({
             triggerClassName,
           )}
         >
-          <SelectValue placeholder={placeholder} />
+          <SelectValue placeholder={<span>{placeholder}</span>}>
+            {selected ? <span>{selected.label}</span> : null}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent className={contentCls} position="popper">
           {options.map((opt) => (
@@ -83,7 +87,7 @@ export function AdminSelect({
               disabled={opt.disabled}
               className={itemCls}
             >
-              {opt.label}
+              <span>{opt.label}</span>
             </SelectItem>
           ))}
         </SelectContent>

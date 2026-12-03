@@ -24,8 +24,15 @@ export const Route = createFileRoute("/_authenticated/onboarding")({
 type ExamDateOpt = { id: string; exam_date: string; label: string | null };
 
 function parseLocalDate(ymd: string): Date {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
+  const parts = ymd.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return new Date(Number.NaN);
+  const [y, m, d] = parts;
+  return new Date(y, m - 1, d);
+}
+
+function formatExamOptionDate(ymd: string): string {
+  const parsed = parseLocalDate(ymd);
+  return Number.isNaN(parsed.getTime()) ? ymd : format(parsed, "EEEE, MMMM d, yyyy");
 }
 
 function todayYmd(): string {
@@ -103,14 +110,15 @@ function Onboarding() {
     };
   }, [navigate]);
 
-  const daysLeft = examDate
-    ? Math.max(
-        0,
-        Math.round(
-          (parseLocalDate(examDate).getTime() - parseLocalDate(todayYmd()).getTime()) / 86400000,
-        ),
-      )
-    : null;
+  const daysLeft = (() => {
+    if (!examDate) return null;
+    const picked = parseLocalDate(examDate);
+    if (Number.isNaN(picked.getTime())) return null;
+    return Math.max(
+      0,
+      Math.round((picked.getTime() - parseLocalDate(todayYmd()).getTime()) / 86400000),
+    );
+  })();
 
   const rwNum = Number(targetRw);
   const mathNum = Number(targetMath);
@@ -257,7 +265,7 @@ function Onboarding() {
           </span>
         </div>
 
-        <label className="mt-4 block">
+        <div className="mt-4">
           <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-brand-100">
             Exam date
           </span>
@@ -279,7 +287,7 @@ function Onboarding() {
               placeholder="Select an exam date…"
               options={dateOptions.map((d) => ({
                 value: d.exam_date,
-                label: `${format(parseLocalDate(d.exam_date), "EEEE, MMMM d, yyyy")}${d.label ? ` — ${d.label}` : ""}`,
+                label: `${formatExamOptionDate(d.exam_date)}${d.label ? ` — ${d.label}` : ""}`,
               }))}
             />
           )}
@@ -292,7 +300,7 @@ function Onboarding() {
               {manual ? "Choose from published dates" : "My date isn't listed — enter it myself"}
             </button>
           )}
-        </label>
+        </div>
 
         {daysLeft !== null && (
           <div className="pop-in mt-4 flex items-center gap-2 rounded-xl border border-brand-200/50 bg-brand-400 px-4 py-3">

@@ -89,12 +89,10 @@ export function AttendanceGrid({
   rows,
   weeks = 26,
   title = "Lesson participation",
-  variant = "default",
 }: {
   rows: LessonAttendance[];
   weeks?: number;
   title?: string;
-  variant?: "default" | "spacexai";
 }) {
   const { cells, monthLabels, total } = useMemo(
     () => buildParticipationGrid(rows, weeks),
@@ -103,29 +101,22 @@ export function AttendanceGrid({
 
   const cols = Math.ceil(cells.length / 7);
   const gridCols = `1.75rem repeat(${cols}, minmax(0, 1fr))`;
-  const sx = variant === "spacexai";
-  const cellTone = (level: DayCell["level"]) => (sx ? sxLevelClass(level) : levelClass(level));
 
   return (
     <div className="min-w-0">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="mb-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          {sx ? (
-            <div className="sx-eyebrow">05 // PARTICIPATION</div>
-          ) : null}
-          <h3 className={sx ? "mt-1 text-base font-medium tracking-tight text-white" : "text-sm font-bold text-white"}>
-            {title}
-          </h3>
-          <p className={sx ? "mt-0.5 font-mono text-xs text-brand-200 tabular-nums" : "text-xs text-white"}>
+          <h3 className="text-sm font-bold text-white">{title}</h3>
+          <p className="text-xs text-white">
             {total} lesson{total === 1 ? "" : "s"} attended in the last {weeks} weeks
           </p>
         </div>
-        <div className={"flex shrink-0 items-center gap-1 text-[10px] text-brand-200" + (sx ? " font-mono uppercase tracking-wider" : "")}>
+        <div className="flex shrink-0 items-center gap-1 text-[10px] text-brand-200">
           Less
           {[0, 1, 2, 3, 4].map((l) => (
             <span
               key={l}
-              className={`h-2.5 w-2.5 ${sx ? "rounded-[1px]" : "rounded-sm"} ${cellTone(l as DayCell["level"])}`}
+              className={`h-2.5 w-2.5 rounded-sm ${levelClass(l as DayCell["level"])}`}
             />
           ))}
           More
@@ -134,7 +125,7 @@ export function AttendanceGrid({
 
       <div className="w-full min-w-0">
         <div
-          className={"mb-1.5 grid gap-[3px] text-[10px] text-brand-200" + (sx ? " font-mono uppercase" : "")}
+          className="mb-1 grid gap-[3px] text-[10px] text-brand-200"
           style={{ gridTemplateColumns: gridCols }}
         >
           <span />
@@ -156,7 +147,7 @@ export function AttendanceGrid({
           {["", "M", "", "W", "", "F", ""].map((lab, row) => (
             <span
               key={`lab-${row}`}
-              className={"text-[9px] leading-none text-brand-200" + (sx ? " font-mono" : "")}
+              className="text-[9px] leading-none text-brand-200"
               style={{ gridRow: row + 1, gridColumn: 1 }}
             >
               {lab}
@@ -169,7 +160,7 @@ export function AttendanceGrid({
               <span
                 key={c.date}
                 title={`${c.date}: ${c.count} lesson${c.count === 1 ? "" : "s"}`}
-                className={`aspect-square w-full ${sx ? "rounded-[1px]" : "rounded-[2px]"} ${c.future ? "bg-transparent" : cellTone(c.level)}`}
+                className={`aspect-square w-full rounded-[2px] ${c.future ? "bg-transparent" : levelClass(c.level)}`}
                 style={{ gridRow: row, gridColumn: col }}
               />
             );
@@ -178,21 +169,6 @@ export function AttendanceGrid({
       </div>
     </div>
   );
-}
-
-function sxLevelClass(level: DayCell["level"]): string {
-  switch (level) {
-    case 0:
-      return "bg-[var(--sx-well)] ring-1 ring-inset ring-brand-200/10";
-    case 1:
-      return "bg-brand-400/50";
-    case 2:
-      return "bg-brand-300/75";
-    case 3:
-      return "bg-brand-100";
-    case 4:
-      return "bg-white";
-  }
 }
 
 function levelClass(level: DayCell["level"]): string {

@@ -696,18 +696,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </>
   );
 
-  const isSpaceXai = pathname === "/dashboard";
-
   return (
     <NotificationAnchorProvider>
-    <div
-      data-surface={isSpaceXai ? "spacexai" : undefined}
-      className={
-        "relative isolate min-h-screen " +
-        (isSpaceXai ? "bg-[var(--sx-canvas)] text-white" : "bg-white text-brand-900")
-      }
-    >
-      {!isSpaceXai && <AmbientGlow />}
+    <div className="relative isolate min-h-screen bg-white text-brand-900">
+      <AmbientGlow />
       <aside
         className={
           "fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-brand-400/30 bg-brand-600 lg:flex " +

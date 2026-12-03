@@ -127,7 +127,7 @@ async function isAdminRequest(
   if (!token) return false;
   const user = await verifySupabaseUser(config, token);
   if (!user) return false;
-  const result = await callRpc<boolean>(config, "is_admin", token);
+  const result = await callRpc<boolean>(config, "bs_is_admin", token);
   return result === true;
 }
 

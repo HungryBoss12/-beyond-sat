@@ -248,17 +248,13 @@ export async function handleClaimStudentInvite(request: Request, env: unknown): 
       db.from("student_invites").update({ used_at: null }).eq("id", row.id).eq("used_at", now);
     releaseClaim = release;
 
-    const email = uniqueAccountEmailFor(username);
-    const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-      password,
-      email,
-      email_confirm: true,
-    });
-    if (updErr) {
-      await release();
-      return jsonResponse({ error: claimError(updErr.message) }, 400);
-    }
+    const { data: priorProfile } = await db
+      .from("profiles")
+      .select("username, first_name, last_name, full_name, email, must_change_credentials, intro_completed")
+      .eq("id", userId)
+      .maybeSingle();
 
+    const email = uniqueAccountEmailFor(username);
     const { first_name, last_name, full_name } = splitName(name);
     const { error: profErr } = await db
       .from("profiles")
@@ -274,7 +270,25 @@ export async function handleClaimStudentInvite(request: Request, env: unknown): 
       .eq("id", userId);
     if (profErr) {
       await release();
-      return jsonResponse({ error: claimError(profErr.message) }, 500);
+      const isConflict =
+        profErr.code === "23505" || /duplicate key/i.test(String(profErr.message ?? ""));
+      return jsonResponse(
+        { error: isConflict ? "That username is already taken." : claimError(profErr.message) },
+        isConflict ? 409 : 500,
+      );
+    }
+
+    const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      password,
+      email,
+      email_confirm: true,
+    });
+    if (updErr) {
+      if (priorProfile) {
+        await db.from("profiles").update(priorProfile).eq("id", userId).catch(() => undefined);
+      }
+      await release();
+      return jsonResponse({ error: claimError(updErr.message) }, 400);
     }
 
     const { error: goalsErr } = await db

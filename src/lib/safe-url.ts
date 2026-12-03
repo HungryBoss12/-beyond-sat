@@ -20,10 +20,10 @@ export function safeNavigationUrl(raw: string | null | undefined): string | null
   }
 }
 
-/** http(s), a site path, or an in-page image. file: and other schemes are dropped. */
+/** http(s), a site path, or a raster base64 data image. SVG data URLs, file:, and other schemes are dropped. */
 export function safeMediaUrl(raw: string | null | undefined): string | null {
   const value = (raw ?? "").trim();
-  if (/^data:image\//i.test(value)) return value;
+  if (/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(value)) return value;
   const safe = safeNavigationUrl(value);
   if (!safe) return null;
   if (safe.startsWith("/") || /^https?:/i.test(safe)) return safe;
